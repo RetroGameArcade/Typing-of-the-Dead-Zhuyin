@@ -13,6 +13,7 @@
 // sets the water level 0x007DCBB0 (P float 0) and clears the attack slots.
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 
 #include "game/mstack.h"
@@ -37,12 +38,12 @@ float Bits(uint32_t u) {
 // fild i; fmul qword 2pi/65536 (24-bit); fsin
 double SinA(int i) {
     const float a = static_cast<float>(static_cast<double>(i) * mx::kToRad);
-    return std::sin(static_cast<double>(a));
+    return game::dm::sin(static_cast<double>(a));
 }
 
 // fpatan(y, x); fmul qword 65536/2pi (24-bit); __ftol; s16
 int AngleOf(float y, float x) {
-    const float v = static_cast<float>(std::atan2(static_cast<double>(y), static_cast<double>(x)) * mx::kToAngle);
+    const float v = static_cast<float>(game::dm::atan2(static_cast<double>(y), static_cast<double>(x)) * mx::kToAngle);
     return static_cast<int16_t>(static_cast<int>(v));
 }
 

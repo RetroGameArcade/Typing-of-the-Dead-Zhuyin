@@ -10,6 +10,7 @@
 // Matrices are WORLD matrices (row vectors); the engine draws them premultiplied onto the view (M = W * V).
 
 #include <cstdint>
+#include "game/dmath.h"
 #include <string>
 #include <vector>
 
@@ -202,7 +203,7 @@ struct DecorKind45 : TaskData {
 struct Model;
 // The vertex wave of 0x0046DAB0 on a copy of model 0x1731 + k (k = 0..3), as the original edits the loaded model:
 // every inline vertex (x bit 0 set; the strips of these models are all reference strips) with t = trunc(y) != 0 gets
-// z = y * -0.1 (0x0056470C) * sin(((5k - t) * 0x200 + phase) & 0xFFFF). Returns false if a strip is not a reference
+// z = y * -0.1 (0x0056470C) * game::dm::sin(((5k - t) * 0x200 + phase) & 0xFFFF). Returns false if a strip is not a reference
 // strip (the original's walk would then read it differently; not seen).
 bool DecorWave(Model& m, int k, int phase);
 

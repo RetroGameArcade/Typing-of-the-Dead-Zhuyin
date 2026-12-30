@@ -4,6 +4,7 @@
 // (0x004423F0 type 2 -> 0x00444F70). Verification: the old stage4b note (removed).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 
 #include "game/mstack.h"
@@ -238,7 +239,7 @@ void HeldType2Break(World::Impl& w, HeldTask& k) {
     const float dot = d[2] * k.vel[2] + d[0] * k.vel[0];
     const float s = (k.vel[0] * k.vel[0] + k.vel[2] * k.vel[2]);
     const float q = (d[2] * d[2] + d[0] * d[0]) * s - dot * dot;
-    const float a = static_cast<float>(std::atan2(static_cast<double>(std::sqrt(q)), static_cast<double>(dot)) * mx::kToAngle);
+    const float a = static_cast<float>(game::dm::atan2(static_cast<double>(std::sqrt(q)), static_cast<double>(dot)) * mx::kToAngle);
     float f = static_cast<float>(static_cast<int16_t>(static_cast<int>(a)));
     if (!(0.0f < k.viewPos[0])) f = -f;
     Mat4 r = Mat4::Identity();

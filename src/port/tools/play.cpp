@@ -72,6 +72,8 @@
 #include "game/sound_driver.h"
 #include "game/sound_table.h"
 #include "game/world.h"
+#include "game/world_digest.h"
+#include "port/play/net_bridge.h"
 #include "game/world_config_io.h"
 #include "game/world_sound.h"
 #include "platform/fixed_clock.h"
@@ -409,6 +411,34 @@ static int ShortcutNumber(int argc, char** argv, int i, long& value) {
     return *end == 0 ? 1 : -1;
 }
 
+
+// ---- determinism harness (docs/NETWORK-DETERMINISM.md): the lock-step network layer needs the simulation to be a function of
+// the inputs alone. TOD_INPUT_LOG=file records every SetInput call; TOD_INPUT_REPLAY=file feeds a recording back instead of the
+// live input; TOD_STATE_LOG=file writes a digest of the world after every step, so two runs (or two machines) can be diffed.
+namespace detharness {
+struct Recorded { int player = 0; game::WorldInput in; };
+static std::string Hex(const std::string& text) {
+    static const char* d = "0123456789abcdef";
+    std::string out;
+    for (unsigned char c : text) { out += d[c >> 4]; out += d[c & 15]; }
+    return out.empty() ? "-" : out;
+}
+static std::string Unhex(const std::string& hex) {
+    std::string out;
+    if (hex == "-") return out;
+    for (size_t i = 0; i + 1 < hex.size(); i += 2) out += char(std::stoi(hex.substr(i, 2), nullptr, 16));
+    return out;
+}
+// frame, mode, rand state, per-player state / lives / score, then three hashes: the task list, the draw list with every matrix bit, the HUD sprites
+static void WriteState(FILE* f, const game::World& world) {
+    const auto& hud = world.Hud();
+    const game::WorldDigestParts p = game::WorldDigestOf(world);
+    fprintf(f, "%d m%d r%08x p0 %d/%d/%d p1 %d/%d/%d t%016llx d%016llx s%016llx\n", world.Frame(), world.GameMode(), world.RandState(),
+            hud.player[0].state, hud.player[0].lives, hud.player[0].score, hud.player[1].state, hud.player[1].lives, hud.player[1].score,
+            (unsigned long long)p.tasks, (unsigned long long)p.draws, (unsigned long long)p.sprites);
+}
+}  // namespace detharness
+
 int main(int argc, char** argv) {
 #ifdef __ANDROID__
     AndroidRedirectLog();
@@ -432,6 +462,28 @@ int main(int argc, char** argv) {
             if (!AndroidPrepareData(g_androidHome, in, c)) return 1;   // finds the game (USB stick, shared storage or adb push), prepares the bank
             game::WriteInstallConfig(in / "config" / "todi18n" / "todi18n.ini", c);
             fprintf(stderr, "Android: files %s, user data %s\n", ext, c.user.c_str());
+        }
+    }
+    // Determinism harness (docs/NETWORK-DETERMINISM.md): a launch from the home screen has neither a command line nor an environment, so
+    // <files dir>/tod-det.txt, when it exists, supplies them: NAME=VALUE lines are set in the environment, the other lines are the options.
+    static std::vector<std::string> detOptions;
+    static std::vector<char*> detArgv;
+    if (const char* ext = SDL_GetAndroidExternalStoragePath()) {
+        std::ifstream f(std::filesystem::path(ext) / "tod-det.txt");
+        for (std::string line; std::getline(f, line);) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+            if (line.empty()) continue;
+            if (line.rfind("--", 0) == 0) {
+                std::istringstream words(line);
+                for (std::string w; words >> w;) detOptions.push_back(w);
+            } else if (const auto eq = line.find('='); eq != std::string::npos) setenv(line.substr(0, eq).c_str(), line.c_str() + eq + 1, 1);
+        }
+        if (!detOptions.empty()) {
+            detArgv.push_back(argv[0]);
+            for (auto& o : detOptions) detArgv.push_back(o.data());
+            argv = detArgv.data();
+            argc = int(detArgv.size());
+            fprintf(stderr, "Android: tod-det.txt, %d options\n", argc - 1);
         }
     }
 #endif
@@ -501,6 +553,10 @@ int main(int argc, char** argv) {
     bool vsCpuSelectStart = false;   // --vscpu-select: open VS CPU mode's opponent select at once (needs the password flag 0x40)
     bool rankingsStart = false;    // --rankings (with --tod-front): open the TOD menu's Rankings list at once
     bool passwordStart = false;    // --password (with --tod-front): open the TOD menu's Password Entry at once
+    bool networkStart = false;     // --network (with --tod-front): open the TOD menu's Network screen at once
+    bool netHost = false;          // --net-host: open a session at once (no menu) and start the network game when the other player joins
+    std::string netJoin;           // --net-join ADDRESS: join that host at once
+    int netPort = 2300;            // --net-port N: the host's TCP / UDP port
     bool lessonsStart = false;     // --lessons (with --tod-front): open the TOD menu's Tutorial lesson select at once
     bool configStart = false;      // --config (with --tod-front): open the TOD menu's Configuration Mode at once
     int arcadeChapter = -1;        // --arcade N: jump straight into arcade chapter N (1..6)
@@ -578,6 +634,14 @@ int main(int argc, char** argv) {
             rankingsStart = true;
         else if (a == "--password")
             passwordStart = true;
+        else if (a == "--network")
+            networkStart = true;
+        else if (a == "--net-host")
+            netHost = true;
+        else if (a == "--net-join" && i + 1 < argc)
+            netJoin = argv[++i];
+        else if (a == "--net-port" && i + 1 < argc)
+            netPort = atoi(argv[++i]);
         else if (a == "--options")
             optionsStart = true;
         else if (a == "--config")
@@ -748,10 +812,16 @@ int main(int argc, char** argv) {
         return 1;
     }
     game::World world;
+    play::NetBridge net(static_cast<uint16_t>(netPort));
+    std::string netPauseKeys;   // network game: pause screen keys pressed here, sent with the next frame's input
+    const bool netCli = netHost || !netJoin.empty();   // --net-host / --net-join: the session starts with the program
+    bool netGame = false;                              // the next startGame() boots a network game
+    game::WorldNetSettings netRules;
     if (!world.Load(dir, configPath.empty() ? 0 : loaded.eventMode, &err)) {
         fprintf(stderr, "world: %s\n", err.c_str());
         return 1;
     }
+    world.SetNetwork(&net);
     game::WorldConfig cfg;
     cfg.eventMode = 0;  // st1evtbl.bin
     cfg.scene = 0;      // 0x009A2BC0 at the start of a game (play captures)
@@ -775,8 +845,9 @@ int main(int argc, char** argv) {
     }
     const std::vector<ScriptLine> script = scriptPath.empty() ? std::vector<ScriptLine>() : LoadScript(scriptPath);
     if (!typingMode && !direct) todFront = typingHomeStart = true;  // the TOD build opens with the original title and menu
+    if (netCli) { direct = false; todFront = typingHomeStart = true; }
     const bool bossMenu = bossStart && todFront;  // with the TOD front end --boss goes through its menu; otherwise the old direct start (below)
-    if (drillStart || configStart || lessonsStart || passwordStart || rankingsStart || vsCpuSelectStart || optionsStart || arcadeStart || bossMenu) { direct = false; todFront = typingHomeStart = true; }  // --drill starts in the front end, not in a stage
+    if (drillStart || configStart || lessonsStart || passwordStart || networkStart || rankingsStart || vsCpuSelectStart || optionsStart || arcadeStart || bossMenu) { direct = false; todFront = typingHomeStart = true; }  // --drill starts in the front end, not in a stage
     cfg.portTyping = typingMode;
     if (bossStart && !bossMenu) { cfg.gameType = 3; cfg.scene = 0x10; }
 
@@ -813,12 +884,29 @@ int main(int argc, char** argv) {
         uint32_t bits;
         while (f >> frame >> bits) keyScript.emplace_back(frame, bits);
     }
+    FILE* inputLog = getenv("TOD_INPUT_LOG") ? fopen(getenv("TOD_INPUT_LOG"), "w") : nullptr;
+    FILE* stateLog = getenv("TOD_STATE_LOG") ? fopen(getenv("TOD_STATE_LOG"), "w") : nullptr;
+    std::map<int, std::vector<detharness::Recorded>> inputReplay;   // frame -> the SetInput calls made before that Step
+    const bool replaying = getenv("TOD_INPUT_REPLAY") != nullptr;
+    if (replaying) {
+        std::ifstream f(getenv("TOD_INPUT_REPLAY"));
+        int frame, player, cancel, items, mods;
+        uint32_t held, pressed;
+        std::string text;
+        while (f >> frame >> player >> held >> pressed >> cancel >> items >> mods >> text) {
+            detharness::Recorded r;
+            r.player = player; r.in.held = held; r.in.pressed = pressed; r.in.typingCancel = cancel != 0;
+            r.in.typingItems = uint8_t(items); r.in.typingMods = uint8_t(mods); r.in.typingText = detharness::Unhex(text);
+            inputReplay[frame].push_back(r);
+        }
+    }
     uint32_t blink = 0;
     uint8_t scriptButtons[2] = {};
     bool scriptJoined[2] = {};
     // Script input of frame fr (as world_test / the hook's ApplyScript): every line up to fr applies; several lines in
     // one frame OR their button edges.
     game::WorldInput in[2];
+    auto netMe = [&](int p) { return p == 0 && net.Playing() ? net.Slot() : p; };   // the world slot a local keyboard input belongs to
     std::string typingKeys[2];
     uint8_t shiftMods = 0, sentShiftMods = 0;  // physical Shift state for the tutorial's Shift pages
     bool typingCancel[2] = {};
@@ -885,18 +973,24 @@ int main(int argc, char** argv) {
         if (vsCpuSelectStart) boot.portTodMenuEntry = 10;   // VS CPU mode
         if (rankingsStart) boot.portTodMenuEntry = 5;  // Rankings
         if (passwordStart) boot.portTodMenuEntry = 7;  // Password Entry
+        if (networkStart) boot.portTodMenuEntry = 8;   // Network
         if (optionsStart) boot.portTodMenuEntry = 6;   // Options
         if (lessonsStart) boot.portTodMenuEntry = 2;  // Tutorial mode: the lesson select
         if (configStart) boot.portTodMenuEntry = 9;  // Configuration Mode
+        if (netGame) {   // a network game: the Arcade entry's Chapter Select with the host's rules, the same on both machines whatever this one saved
+            boot.portNetwork = true;
+            boot.netSettings = netRules;
+            boot.portTodMenuEntry = 0;   // Mode Select and Chapter Select as in the original (only --arcade, the test shortcut, skips the Mode Select)
+        }
         boot.portStageResults = getenv("TOD_STAGE_RESULTS") != nullptr;  // capture the page with original-menu replay inputs
-        if (screenshot.empty() ||
+        if (screenshot.empty() || netGame ||
             (getenv("TOD_PLAY_MENU") && !getenv("TOD_PLAY_MENU_NATIVE_BOOT"))) {  // native boot for matched replay captures
             boot.portFeatures = true;  // back button on the item select
             boot.portStageResults = true;
         }
         // Playable sessions use the saved gameplay rules from the first run after launch.
         // Native replay captures keep their explicit WorldConfig settings.
-        boot.applySaveSettings = boot.portFeatures;
+        boot.applySaveSettings = boot.portFeatures && !netGame;
         // the port's own save (rankings, grades, items, options); the original's files are only read when it is absent
         bool saveGiven = false;
         for (int k = firstOpt; k < argc; ++k) saveGiven = saveGiven || std::string(argv[k]) == "--save";
@@ -1103,6 +1197,40 @@ int main(int argc, char** argv) {
         return 1;
     }
     int modeAge = 0;
+    // Network play: the session is up (the Network screen asked, or --net-host / --net-join connected): replace the world by a fresh one booted
+    // into the network game, so both machines start from the same state, and begin the lock-step exchange.
+    auto startNetworkGame = [&]() -> bool {
+        netRules = net.Rules();
+        netGame = true;
+        world.~World();
+        new (&world) game::World();
+        if (!world.Load(dir, configPath.empty() ? 0 : loaded.eventMode, &err) || !startGame()) {
+            fprintf(stderr, "network game: %s\n", err.c_str());
+            netGame = false;
+            net.End();
+            return false;
+        }
+        netGame = false;
+        world.SetNetwork(&net);
+        net.Begin();
+        for (int p = 0; p < 2; ++p) { in[p] = game::WorldInput{}; typingKeys[p].clear(); typingButtons[p] = 0; typingCancel[p] = false; typingItems[p] = 0; }
+        modeAge = 0;
+        printf("network game started: slot %d, difficulty %d, lives %d, continues %d, word size %d, language '%s'\n", net.Slot(), netRules.difficulty,
+               netRules.lives, netRules.continues, netRules.wordSize, net.Language().c_str());
+        fflush(stdout);
+        return true;
+    };
+    if (netCli) {
+        game::WorldNetSettings mine;   // the host's rules: the saved ones when the program loads them, else the defaults
+        mine.difficulty = int(cfg.typingOptions.difficulty);
+        mine.lives = cfg.typingOptions.startingLives;
+        mine.continues = cfg.typingOptions.continues;
+        mine.wordSize = cfg.typingOptions.wordSize == game::TypingWordSize::Large ? 1 : 0;
+        if (netHost ? !net.Host(mine) : !net.Join(netJoin)) {
+            fprintf(stderr, "network: cannot %s\n", netHost ? "open a session" : "join");
+            return 1;
+        }
+    }
     // Fixed 60 Hz game clock (the original runs one game frame per 1/60 s); rendering follows the display.
     platform::FixedClock clock;
     platform::PresentClock presentClock;
@@ -1221,8 +1349,8 @@ int main(int argc, char** argv) {
     if (const char* ledPath = getenv("TOD_LEDS"); ledPath && !headless && !leds.Open(ledPath))
         fprintf(stderr, "TOD_LEDS: cannot listen on %s\n", ledPath);
     if (!headless && !getenv("TOD_LEDS")) leds.OpenKeyboard();  // a Keychron C3 Pro 8K on this machine lights up by itself
+    int ctlNextKeyFrame = 0;   // the test control socket schedules its keys no earlier than this frame (POSIX only, but reset on any network start)
 #ifndef _WIN32
-    int ctlNextKeyFrame = 0;
     std::string ctlShotPath, ctlShotResult = "none";
     std::string ctlSeqDir; int ctlSeqLeft = 0, ctlSeqIndex = 0;  // `shotseq DIR N`: the next N presented frames, one PNG each
     auto ctlJson = [](const std::string& t) {
@@ -1506,6 +1634,24 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
+                if (world.NetworkAnyKeyScreen() && ev.type == T::KeyDown && active && !ev.repeat) world.NetworkAnyKey();   // FAILED!! / CANCEL!!: any key leaves
+                if (world.NetworkTextScreen()) {
+                    // NETWORK CONNECTION, INPUT IP ADDRESS: digits and '.' are the address (the original's edit control accepts nothing else),
+                    // Backspace erases; they never act as game keys. Enter, Esc and the arrows stay pad keys.
+                    if (ev.type == T::Text) continue;
+                    if (ev.type == T::KeyDown && active) {
+                        if (ev.key == platform::Key::Backspace) {
+                            world.NetworkType("\b");
+                            g_keys &= ~KeyBit(ev.key);
+                            continue;
+                        }
+                        if (!ev.repeat && (isdigit(static_cast<unsigned char>(ev.ch)) || ev.ch == '.')) {
+                            world.NetworkType(std::string(1, char(ev.ch)));
+                            g_keys &= ~KeyBit(ev.key);
+                            continue;
+                        }
+                    }
+                }
                 if (world.PasswordScreen()) {
                     // TOD Password Entry: letters and digits are the password (Shift = capitals, as the original reads them), Backspace
                     // erases; they never act as game keys (H, P ...). Enter, Esc and the arrows stay pad keys.
@@ -1548,6 +1694,11 @@ int main(int argc, char** argv) {
                     if (ev.type == T::KeyDown) lastKeyPlayer = physicalTypingPlayer;
                     else if (ev.type == T::Text) physicalTypingPlayer = lastKeyPlayer;
                 }
+                // A network game has one local typist: every keyboard of this machine is player 0's input (the exchange puts it into this machine's slot),
+                // whatever Keyboard setup says; only the layout of the keyboard (the setup's player) is kept. Otherwise a second keyboard, or a
+                // keyboard saved as player 2, would type into a slot whose input the exchange overwrites.
+                const int layoutPlayer = physicalTypingPlayer;
+                if (net.Playing()) physicalTypingPlayer = 0;
                 if (static const bool kbdTrace = getenv("TOD_KBD_TRACE") != nullptr; kbdTrace && ev.type == T::KeyDown && !ev.repeat)
                     fprintf(stderr, "kbd: id %u '%s' scan %d -> player %d (saved %u / %u, names '%s' / '%s')\n", ev.keyboardId,
                             plat.KeyboardName(ev.keyboardId).c_str(), int(ev.scanCode), physicalTypingPlayer + 1, typingKeyboardIds[0],
@@ -1562,7 +1713,7 @@ int main(int argc, char** argv) {
                 }
                 // Skippable cut scene in Typing of the Dead: Enter is the skip button (the original shows "Press the
                 // Enter key to skip"). It reaches the world as the reload bit, which the cut-scene skip watcher reads.
-                if (active && typingInput && world.Hud().typingCanSkip &&
+                if (active && typingInput && world.Hud().typingCanSkip && !world.PortTypingPaused() &&   // the pause screen's Enter selects a row
                     (ev.type == T::KeyDown || ev.type == T::KeyUp) && ev.key == platform::Key::Enter) {
                     if (ev.type == T::KeyDown && !ev.repeat) {
                         // A player who is not in the game (9: never joined / out, 4: continue prompt) joins with this Enter instead of
@@ -1576,7 +1727,7 @@ int main(int argc, char** argv) {
                     }
                     continue;
                 }
-                if (active && typingInput && physicalTypingPlayer == 1 &&
+                if (active && typingInput && physicalTypingPlayer == 1 && !world.PortTypingPaused() &&
                     (ev.type == T::KeyDown || ev.type == T::KeyUp) && ev.key == platform::Key::Enter) {
                     if (ev.type == T::KeyDown && !ev.repeat)
                         typingButtons[1] |= world.Hud().player[1].state == 5 ? 4u : 8u;
@@ -1601,7 +1752,10 @@ int main(int argc, char** argv) {
                         if (!pauseKey && ev.type == T::KeyDown && !ev.repeat && ev.ch >= 32 && ev.ch < 127) pauseKey = ev.ch;   // typed: a row's label selects it
                         if (pauseKey) {
                             const bool arrows = pauseKey == game::World::kPauseUp || pauseKey == game::World::kPauseDown;
-                            if (ev.type == T::KeyDown && (!ev.repeat || arrows)) world.PortPauseKey(pauseKey);
+                            if (ev.type == T::KeyDown && (!ev.repeat || arrows)) {
+                                if (net.Playing()) { if (netPauseKeys.size() < 16) netPauseKeys += char(pauseKey); }   // exchanged: both machines apply it in the same frame
+                                else world.PortPauseKey(pauseKey);
+                            }
                             continue;
                         }
                     } else if (play::TypingEscapeDropped(typingGameplay, world.PortTypingNameActive()) && ev.key == platform::Key::Escape) {
@@ -1844,11 +1998,11 @@ int main(int argc, char** argv) {
                         continue;
                     }
                     if ((ev.type == T::KeyDown || ev.type == T::KeyUp) &&
-                        (TypingCharacterFor(ev, world.PortTypingOptions().keyboard, tutorialKeys, (tutorialKeys && world.PortTutorialIsoKey()), typingKeyLayout(typingPlayer)) ||
+                        (TypingCharacterFor(ev, world.PortTypingOptions().keyboard, tutorialKeys, (tutorialKeys && world.PortTutorialIsoKey()), typingKeyLayout(layoutPlayer)) ||
                          (ev.ch >= 32 && ev.ch < 127) || (ev.key == platform::Key::Backspace && !tutorialKeys) ||
                          (world.PortTypingNameActive() && ev.scanCode == 43))) {
                         if (ev.type == T::KeyDown && !ev.repeat) {
-                            char typedKey = TypingCharacterFor(ev, world.PortTypingOptions().keyboard, tutorialKeys, (tutorialKeys && world.PortTutorialIsoKey()), typingKeyLayout(typingPlayer));
+                            char typedKey = TypingCharacterFor(ev, world.PortTypingOptions().keyboard, tutorialKeys, (tutorialKeys && world.PortTutorialIsoKey()), typingKeyLayout(layoutPlayer));
                             if (getenv("TOD_KEY_TRACE")) fprintf(stderr, "key: scancode %d keycode %d shift %d -> '%c' (%d)\n", ev.scanCode, int(ev.key), int(ev.shift), typedKey >= 32 ? typedKey : '?', int(typedKey));
                             // Name entry: the letters arrive as text events (any script); only Backspace is a key.
                             if (world.PortTypingNameActive()) typedKey = ev.key == platform::Key::Backspace ? '\b' : '\0';
@@ -1934,6 +2088,18 @@ int main(int argc, char** argv) {
         }
 #endif
         sounds.clear();
+        if (!net.Playing()) {
+            bool netUp = false;
+            if (netCli) {
+                auto state = net.Poll();
+                if (state == game::WorldNetwork::State::Review) state = net.Accept() ? net.Poll() : game::WorldNetwork::State::Failed;   // headless: the host's word lists are taken
+                netUp = state == game::WorldNetwork::State::Ready;
+                if (state == game::WorldNetwork::State::Failed) { fprintf(stderr, "network: %s\n", net.Error().c_str()); return 1; }
+            } else netUp = world.NetworkStartRequested();
+            if (netUp && !startNetworkGame()) { if (netCli) return 1; }
+            if (netUp) { keyScript.clear(); keyScriptPos = 0; ctlNextKeyFrame = 0; }   // the new world counts frames from 0: pending test keys are stale
+            if (netCli && !netUp && headless) { plat.Delay(2); continue; }   // a headless run does not play on its own while the other player is not there
+        }
         for (int step = 0; step < steps; ++step) {
             // --- input for this game frame ---
             const int frame = world.Frame();
@@ -1960,7 +2126,7 @@ int main(int argc, char** argv) {
             menuPrevKeys = g_keys;
             if (!script.empty()) scriptFrame(frame + 1);
             for (int p = 0; p < 2; ++p) {
-                const int kb = 0;
+                const int kb = 0;   // the keyboard is local player 0's input; in a network game it is exchanged and lands in this machine's slot (netMe)
                 if (!script.empty()) {
                     if (!scriptJoined[p]) continue;
                 } else if (!headless) {
@@ -1968,14 +2134,14 @@ int main(int argc, char** argv) {
                     static uint32_t prevKeys = 0;
                     const uint32_t rawKeys = p == kb ? frameKeys : 0;
                     const bool inGame = world.GameMode() == 6 && !world.Hud().stageResults.active &&
-                                        !world.PortTypingReportActive() && (world.Hud().flags5900 & 0x18) == 0;
-                    const bool activePlayer = world.Hud().player[p].state == 5;
+                                        !world.PortTypingReportActive() && (world.Hud().flags5900 & 0x18) == 0 && !world.PortSelectScreenActive();
+                    const bool activePlayer = world.Hud().player[netMe(p)].state == 5;
                     const bool typingGameplay = play::TypingGameplayKeyboard(world.PortTypingActive(),world.PortTypingReportActive(),
                                                                               world.Hud().subState,world.Hud().stageResults.shown) && !world.PortSelectScreenActive();
                     // Typing gameplay turns Enter into the in-play confirm (bit 4) for everybody; a player on the continue prompt (4), on
                     // GAME OVER (6) or out of the game (9) needs the start bit (8) instead - with the partner still playing the sub state
                     // stays 'gameplay' and their Enter never reached continue / join (player 2's keyboard path does the same check).
-                    const int pState = world.Hud().player[p].state;
+                    const int pState = world.Hud().player[netMe(p)].state;
                     const bool typingConfirm = typingGameplay && pState != 4 && pState != 6 && pState != 9;
                     const uint32_t keys = play::WorldKeyboardBits(rawKeys, inGame, activePlayer, typingConfirm);
                     const uint32_t keysPressed = play::WorldKeyboardBits(rawKeys & ~prevKeys, inGame, activePlayer, typingConfirm);
@@ -2060,12 +2226,17 @@ int main(int argc, char** argv) {
             }
             if (static const bool autoType = getenv("TOD_AUTOTYPE") != nullptr; world.TodDemoActive() || (autoType && !autoTypeStopped && !autoTypePaused && (world.PortTypingActive() || world.PortTypingDrillActive()) && !nameStage)) {  // the TOD attract demo: the host types for the player (about 15 characters per second); TOD_AUTOTYPE: debug, the same for a real run
                 static int demoTick = 0;
-                if (++demoTick % (getenv("TOD_AUTOTYPE") ? 1 : 4) == 0) {
-                    const auto prompts = world.PortTypingPrompts(0);
+                // A network game applies the typed characters `delay` frames late: the next one is chosen only when the previous one has shown in the
+                // prompt's progress, or the same character would be typed again (a typo for the game).
+                if (++demoTick % (net.Playing() ? int(net.InputDelay()) + 2 : getenv("TOD_AUTOTYPE") ? 1 : 4) == 0) {
+                    const auto prompts = world.PortTypingPrompts(netMe(0));
                     const game::PortTypingPrompt* pick = nullptr;
                     const bool quiz = std::any_of(prompts.begin(), prompts.end(), [](const auto& p) { return p.quizAnswer; });
                     const auto wanted = [&](const game::PortTypingPrompt& p) { return !quiz || p.quizCorrect; };   // a quiz: only the right head's answer
                     for (const auto& prompt : prompts) if (prompt.selected && wanted(prompt) && prompt.progress < prompt.text.size()) { pick = &prompt; break; }
+                    if (netMe(0) == 1)   // a network game's second typist takes the last open word, not the one player 1 goes for
+                        for (size_t i = prompts.size(); !pick && i-- > 0;) { if (wanted(prompts[i]) && !prompts[i].waiting && prompts[i].progress < prompts[i].text.size()) pick = &prompts[i]; }
+                    else
                     for (const auto& prompt : prompts) if (!pick && wanted(prompt) && !prompt.waiting && prompt.progress < prompt.text.size()) { pick = &prompt; break; }
                     if (pick) typingKeys[0].push_back(pick->text[pick->progress]);
                     else if (world.PortTypingDrillActive()) {   // the Drill scene's current word
@@ -2091,6 +2262,14 @@ int main(int argc, char** argv) {
                     }
                 }
             }
+            // Debug auto typer: the typed credits roll of the Arcade ending (its lines are not word prompts), one letter per frame like the words.
+            if (autoTypeOn && !autoTypeStopped && !autoTypePaused) {
+                if (const char c = world.PortCreditsNextChar()) {
+                    typingKeys[0].push_back(c);
+                    static int creditsLetters = 0;
+                    if (++creditsLetters == 1 || creditsLetters % 100 == 0) { printf("autotype: credits roll, %d letters\n", creditsLetters); fflush(stdout); }
+                }
+            }
             for (int p = 0; p < 2; ++p) {
                 in[p].typingText.clear(); in[p].typingCancel = false; in[p].typingItems = 0;
                 if (!menuWasOpen &&
@@ -2106,12 +2285,54 @@ int main(int argc, char** argv) {
                 } else typingKeys[p].clear();
                 typingCancel[p] = false; typingItems[p] = 0; typingButtons[p] = 0;
             }
+            if (replaying) {   // the recording replaces the live input (lock-step test)
+                netPresent[0] = netPresent[1] = false;
+                if (auto it = inputReplay.find(frame); it != inputReplay.end())
+                    for (const auto& r : it->second) { in[r.player] = r.in; netPresent[r.player] = true; }
+            }
+            if (inputLog)
+                for (int p = 0; p < 2; ++p)
+                    if (netPresent[p]) {
+                        fprintf(inputLog, "%d %d %u %u %d %d %d %s\n", frame, p, in[p].held, in[p].pressed, in[p].typingCancel ? 1 : 0,
+                                int(in[p].typingItems), int(in[p].typingMods), detharness::Hex(in[p].typingText).c_str());
+                        fflush(inputLog);
+                    }
+            if (net.Playing()) {   // lock-step: both players' input for this frame, or wait for the peer
+                in[0].pauseKeys = std::move(netPauseKeys);
+                netPauseKeys.clear();
+                game::WorldInput both[2];
+                const auto got = net.Exchange(in[0], both);
+                if (got == play::NetBridge::Frame::Wait) { plat.Delay(1); break; }
+                if (got == play::NetBridge::Frame::Ended) {
+                    fprintf(stderr, "network: %s (exchanged frame %u, desync frame %u)\n", net.Error().c_str(), world.Frame(), net.DesyncFrame());
+                    if (netCli) return 1;
+                    // As the original: the game goes on locally, the message drawn for 800 frames.
+                    // The original's three texts (FUN_00477ea0): the peer left (PLAYER2 shown to the host, PLAYER1 to the client), the time-out, anything else.
+                    const bool client = net.Slot() == 1;
+                    std::string why = net.Error();
+                    if (why == "PLAYER DISCONNECTED.") why = client ? "PLAYER1 DISCONNECTED." : "PLAYER2 DISCONNECTED.";
+                    else if (why != "TIME OUT. DISCONNECTED." && why != "OUT OF SYNC.") why = "FAILED. DISCONNECTED.";
+                    net.End();
+                    world.EndNetwork();
+                    world.ShowNetworkMessage(why, client);
+                    break;
+                }
+                in[0] = both[0];
+                in[1] = both[1];
+                netPresent[0] = netPresent[1] = true;
+            }
             for (int p = 0; p < 2; ++p)
                 if (netPresent[p]) world.SetInput(p, in[p]);
             // --- one game frame ---
             // TOD_KEY_LAYOUT=language (development/tests): the tutorial keyboard follows the in-game language instead of the attached keyboard.
             world.SetKeyLayout(laptopLayout());
             world.Step();
+            if (net.Playing()) {
+                net.AfterStep(world);
+                // The original tears the network down when the game is left or reaches the title (0x4775C0 skips scene 3): both machines see it on the same frame.
+                if (world.NetworkGameLeft() || world.GameMode() == 3) { net.End(); world.EndNetwork(); }
+            }
+            if (stateLog) detharness::WriteState(stateLog, world);
             if (trace) {
                 static int lastMode = -1, lastSub = -1;
                 const auto& h = world.Hud();

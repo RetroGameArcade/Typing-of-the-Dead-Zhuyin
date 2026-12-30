@@ -36,6 +36,31 @@ Looking at it:
 The TV screensaver starts after a few idle minutes, moves the app to the background and hides system dialogs: wake it with
 `adb shell input keyevent KEYCODE_WAKEUP` and start the app again.
 
+## Emulator (no XGIMI needed)
+
+The APK is armeabi-v7a only, so the emulator image must have ARM translation. Set up 2026-12-29 and verified: the app installs, starts, unpacks and
+plays the intro. The AVD `xgimi_arm` is Television (1080p), API 30, image `system-images;android-30;google_apis;x86` (ABI list `x86,armeabi-v7a,armeabi`),
+2 GB RAM. The `android-tv;x86` image does **not** work: no ARM translation, `INSTALL_FAILED_NO_MATCHING_ABIS`.
+
+    ~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager "system-images;android-30;google_apis;x86"     # once (cmdline-tools are a separate SDK download)
+    avdmanager create avd -n xgimi_arm -k "system-images;android-30;google_apis;x86" -d tv_1080p      # once; then hw.ramSize=2048 in ~/.android/avd/xgimi_arm.avd/config.ini
+    ~/Android/Sdk/emulator/emulator -avd xgimi_arm -no-snapshot                                       # or Device Manager in Android Studio
+    adb -s emulator-5554 install -r ~/build/todi18n-android/todi18n.apk                              # same debug key: replaces without wiping data
+    adb -s emulator-5554 push <pristine US install> /sdcard/TOD                                      # about 20 s, once per fresh AVD
+    adb -s emulator-5554 shell pm grant com.todi18n.app android.permission.READ_EXTERNAL_STORAGE
+
+Keys: `adb shell input keyevent N` presses and releases within 2 ms, which the game's held-key reads (the pause key F10) miss; to hold a key use `sendevent` on `/dev/input/event1` as root (`adb root`; F10 is evdev 68, F9 is 67: `adb -s emulator-5554 shell "sendevent /dev/input/event1 1 68 1; sendevent /dev/input/event1 0 0 0; sleep 0.5; sendevent /dev/input/event1 1 68 0; sendevent /dev/input/event1 0 0 0"`). A file the app must read (`tod-det.txt`) pushed as root needs `adb shell setenforce 0` (SELinux).
+
+Always pass `-s emulator-5554` when the XGIMI or a phone is also attached. Good for install/start, menus, layout, crashes and logcat, network play
+against a desktop client. Not representative for frame rate or audio latency (SwiftShader plus ARM translation) and it cannot test the Keychron
+lights, the ISO key, Escape delivery, the USB stick copy or the screensaver: those still need the real device.
+
+Full arcade pass in the emulator (2026-12-29): `tod-det.txt` with `TOD_WARP=16`, `TOD_AUTOTYPE=1` and `--arcade` plays all six chapters, types the credits roll
+(the auto typer does that since `d7be9f8`) and ends on the result and ranking reports in about 5 minutes (the laptop: 2). Two cautions: **stop the run when it has
+ended** (`am force-stop`, then remove `tod-det.txt`): the ranking report page never advances (empty name / age / job, not investigated), the game keeps spinning at
+warp 16 and starves the whole emulator (load average 28 on the laptop, the emulator "hangs"). And a run writes its rankings and saves to the app's data.
+The emulator was shut down with `adb -s emulator-5554 emu kill`; the AVD `xgimi_arm` stays (about 5 GB of images in `~/Android/Sdk`).
+
 ## Where the code is
 
 | What | Where |
@@ -69,6 +94,7 @@ Not measured yet: frame rate in a busy stage, input latency (the user finds it s
    dialog). The app only offers `game`, `TOD`, `tod` and the volume root.
 4. A release APK script (a real signing key, version numbers), a frame-rate and latency measurement, the determinism check
    (headless screenshots at the reference frames against x86).
+5. The arcade run ends on the RANKING REPORT with empty name / age / job fields and never leaves it (`TOD_AUTOTYPE` prints `name dialog stage 1..3` over and over; seen on the laptop and in the emulator, 2026-12-29). Not looked at: the auto typer's name dialog, or the page itself.
 
 ## Do not repeat
 

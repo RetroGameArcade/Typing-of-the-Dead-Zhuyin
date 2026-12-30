@@ -1,4 +1,5 @@
 #include "game/world_internal.h"
+#include "game/dmath.h"
 #include "game/mstack.h"
 #include "game/world_tod_menu.h"
 #include <algorithm>
@@ -34,8 +35,8 @@ void DrawChoice(World::Impl& w) {
     if (choice.remaining<660) DrawTypingCounter(w,std::max(choice.remaining,0)/60,false,.15f);  // .15: the model's gold gradient shows (full light washes it out to white)
     for (int chapter=0;chapter<6;++chapter) {
         const float angle=(choice.rotation-float(chapter)*60.f)*.017453292519943295f;
-        const float cosine=std::cos(angle);
-        const float x=320.f+std::sin(angle)*204.f, y=200.f+cosine*40.f;
+        const float cosine=game::dm::cos(angle);
+        const float x=320.f+game::dm::sin(angle)*204.f, y=200.f+cosine*40.f;
         const float scale=1.f-(1.f-cosine)*.17749999463558197f;
         const float alpha=(cosine+1.f)*.5f;
         const auto sprite=[&](int id,float depth) {

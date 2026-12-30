@@ -2,6 +2,7 @@
 // komono kind 67 (Tod 0x00461BA0 board, 0x00461EC0 barrel), with TypingDrillProp.
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 
 #include "game/mstack.h"
@@ -424,13 +425,13 @@ void TaskBoard67(Task& t) {
     k.swayZ += 0x100;
     const float c = 0.15f;  // Tod_e 0x004DA4EC
     const double ang = static_cast<double>(static_cast<float>(static_cast<double>(k.swing) * mx::kToRad));
-    const float sx = static_cast<float>(std::sin(ang) * c);
-    const float cz = static_cast<float>(std::cos(ang) * c);
+    const float sx = static_cast<float>(game::dm::sin(ang) * c);
+    const float cz = static_cast<float>(game::dm::cos(ang) * c);
     const double amp = 640.0;  // Tod_e 0x004F4580
     const double ax = static_cast<double>(static_cast<float>(static_cast<double>(k.swayX) * mx::kToRad));
-    k.rot[0] = static_cast<int>(static_cast<float>(std::sin(ax) * amp));  // __ftol
+    k.rot[0] = static_cast<int>(static_cast<float>(game::dm::sin(ax) * amp));  // __ftol
     const double az = static_cast<double>(static_cast<float>(static_cast<double>(k.swayZ) * mx::kToRad));
-    k.rot[2] = static_cast<int>(static_cast<float>(std::cos(az) * amp));
+    k.rot[2] = static_cast<int>(static_cast<float>(game::dm::cos(az) * amp));
     Mat4 r = Mat4::Identity();
     mx::RotY(r, k.rot[1]);
     mx::RotZ(r, k.rot[2]);

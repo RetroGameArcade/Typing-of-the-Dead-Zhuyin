@@ -2,6 +2,7 @@
 // the old stage5 note (removed).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 
 #include "game/world_st5.h"
@@ -272,7 +273,7 @@ void TaskKomono53(Task& t) {
     const int scene = w.runner->scene;  // 0x009A2BC0
     if (scene == 4 || scene == 5) {
         const CameraContext& c = w.runner->camera.ctx[w.runner->camera.activeCtx & 3];
-        const double a = std::atan2(static_cast<double>(c.pos[0] - k.pos[0]), static_cast<double>(c.pos[2] - k.pos[2]));
+        const double a = game::dm::atan2(static_cast<double>(c.pos[0] - k.pos[0]), static_cast<double>(c.pos[2] - k.pos[2]));
         const int yaw = static_cast<int16_t>(static_cast<int>(a * mx::kToAngle));
         const int n = w.frameCounter2BAC;  // 0x009A2BAC
         Mat4 q = Mat4::Identity();

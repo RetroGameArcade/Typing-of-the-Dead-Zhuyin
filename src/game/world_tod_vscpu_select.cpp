@@ -1,6 +1,7 @@
 // VS CPU mode, front end: the ATTENTION paper and the opponent select (original task 0x6f: S1 0x4A5920 paper, S3 0x4A5A50 select).
 // Spec docs/tod-parity/vscpu/SELECT-SCREEN.md; progress (stars, unlock count) vscpu::Progress, world_tod_password.cpp.
 #include "game/world_internal.h"
+#include "game/dmath.h"
 #include "game/world_tod_menu.h"
 #include "game/world_typing_drill_visuals.h"
 #include "game/sound_table.h"
@@ -32,7 +33,7 @@ void Draw(World::Impl& w, const vscpu::Progress& progress, int unlocked) {
     w.TodSprite(0xF29, 320, 54, 1.0f, 0xA);   // "VS CPU MODE"
     const int tick = w.frame % 60;
     // the pulsing selector frame and the blinking arrows (as in the Drill select, 0x49E360)
-    const float pulse = 1.f + .05f * std::sin(float(tick) * 6.2831853071795864769f / 60.f);
+    const float pulse = 1.f + .05f * game::dm::sin(float(tick) * 6.2831853071795864769f / 60.f);
     w.TodSprite(0xEA8, 322, 194, 32.1f, 0x200A);
     if (!w.hudSprites.empty()) {
         auto& d = w.hudSprites.back();

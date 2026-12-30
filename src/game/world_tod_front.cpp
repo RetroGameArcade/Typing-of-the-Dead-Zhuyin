@@ -9,6 +9,7 @@
 //    depth 500 and a drum of nine 3D text models 0x13A2 + {0,1,2,3,4,6,7,8,9} (Arcade, Original, Tutorial, Drill, Boss,
 //    Rankings, Options, Password Entry, Network - Network is the last entry, shown above Arcade by the wrap), translated to (0, -19.7, -84.4) in view space and turned about X.
 #include "game/world_internal.h"
+#include "game/dmath.h"
 #include "game/world_tod_menu.h"
 #include "game/mstack.h"
 #include "game/sound_table.h"
@@ -520,7 +521,7 @@ void World::Impl::TaskTodTutFlash(Task& t) {
         constexpr double k2pi = 6.283185307179586 / 65536.0;  // Tod_e 0x4DA510 (bit-identical)
         const float a = static_cast<float>(static_cast<double>(f.counter * 0x1800) * k2pi);
         constexpr float k = 1.0f;  // Tod_e 0x4DA4F0
-        shake = static_cast<int>(static_cast<float>(std::cos(static_cast<double>(a)) * static_cast<double>(f.counter) * static_cast<double>(k)));
+        shake = static_cast<int>(static_cast<float>(game::dm::cos(static_cast<double>(a)) * static_cast<double>(f.counter) * static_cast<double>(k)));
         return;
     }
     shake = 0;

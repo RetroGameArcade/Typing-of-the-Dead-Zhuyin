@@ -5,6 +5,7 @@
 // PLACEHOLDER = task with the original function id and lifetime only (no draws), marked in World::Notes().
 
 #include <algorithm>
+#include "game/dmath.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -281,9 +282,9 @@ void World::Impl::TaskCar(Task& t) {
         mx::RotX(m, static_cast<int>(0xFFFFE400));
         double k2pi = 0;
         k2pi = 9.587379924285257e-05/*0x004C4370*/;
-        // roll = ftol(sin(int(0x009A32A0 << 9) * 2pi/65536) * float 0x005703B8) (24-bit products)
+        // roll = ftol(game::dm::sin(int(0x009A32A0 << 9) * 2pi/65536) * float 0x005703B8) (24-bit products)
         const float a = static_cast<float>(static_cast<double>(static_cast<int>(seedCounter << 9)) * k2pi);
-        const float roll = static_cast<float>(std::sin(static_cast<double>(a)) * static_cast<double>(1.024e+04f/*0x005703B8*/));
+        const float roll = static_cast<float>(game::dm::sin(static_cast<double>(a)) * static_cast<double>(1.024e+04f/*0x005703B8*/));
         mx::RotZ(m, static_cast<int>(roll));
         mx::RotX(m, 0x1C00);
         Draw(0x8FD, m);
@@ -727,11 +728,11 @@ void World::Impl::TaskKomono40(Task& t) {
                        0x0046C7D6, 0x0046C7F0, 0x0046C80A });
             for (int c = 0; c < 3; ++c) k.pieceAng[i][c] = static_cast<int16_t>(rng.Next());
             const float as = static_cast<float>(static_cast<double>(rng.Next() % 0x201 + a) * k2pi);
-            const double s = std::sin(static_cast<double>(as));
+            const double s = game::dm::sin(static_cast<double>(as));
             k.pieceVel[i][0] = static_cast<float>(rng.Next() % 0x1A) * f464 * static_cast<float>(s);
             k.pieceVel[i][1] = static_cast<float>(rng.Next() % 0x51) * f464;
             const float ac = static_cast<float>(static_cast<double>(rng.Next() % 0x201 + a) * k2pi);
-            const double c = std::cos(static_cast<double>(ac));
+            const double c = game::dm::cos(static_cast<double>(ac));
             k.pieceVel[i][2] = static_cast<float>(rng.Next() % 0x1A) * f464 * static_cast<float>(c);
             for (int j = 0; j < 3; ++j) k.pieceSpin[i][j] = static_cast<int16_t>(rng.Next() % 0x401 - 0x200);
         }
@@ -859,17 +860,17 @@ void TaskKomono48(Task& t) {  // 0x0046DDE0
                          0x0046DFD0, 0x0046DFEA, 0x0046E004 });
             for (int c = 0; c < 3; ++c) k.ang[i][c] = static_cast<int16_t>(w.rng.Next());
             const float as = static_cast<float>(static_cast<double>(w.rng.Next() % 0x201 + a) * k2pi);
-            const double s = std::sin(static_cast<double>(as));
+            const double s = game::dm::sin(static_cast<double>(as));
             k.vel[i][0] = static_cast<float>(w.rng.Next() % 0x1A) * f464 * static_cast<float>(s);
             k.vel[i][1] = static_cast<float>(w.rng.Next() % 0x1F) * f464 + 0.2f/*0x004D1D24*/;
             const float ac = static_cast<float>(static_cast<double>(w.rng.Next() % 0x201 + a) * k2pi);
-            const double c = std::cos(static_cast<double>(ac));
+            const double c = game::dm::cos(static_cast<double>(ac));
             k.vel[i][2] = static_cast<float>(w.rng.Next() % 0x1A) * f464 * static_cast<float>(c);
             for (int j = 0; j < 3; ++j) k.spin[i][j] = static_cast<int16_t>(w.rng.Next() % 0x401 - 0x200);
         }
     }
     if (!(k.flags34 & 0x40000000)) {
-        const double sn = std::sin(static_cast<double>(static_cast<uint32_t>(k.phase) & 0x7FFF) * k2pi);
+        const double sn = game::dm::sin(static_cast<double>(static_cast<uint32_t>(k.phase) & 0x7FFF) * k2pi);
         Komono48Light(w, k, static_cast<float>(sn * 0.01/*0x0055D190*/ + 0.02/*0x0055D188*/));
         k.phase += 0x800;
         Mat4 m = Mat4::Identity();
@@ -1026,11 +1027,11 @@ void World::Impl::TaskBloodPool(Task& t) {
     const int ripple = frameCounter5C50;
     if (b.fn == 0x00407E30) {
         if (--b.counter == 0) b.fn = 0x00408100;
-        const float c = static_cast<float>(static_cast<float>(std::cos(static_cast<double>(ang(b.counter, 136.53334f/*0x004C4CA4*/))) * s) * 4.0f);
+        const float c = static_cast<float>(static_cast<float>(game::dm::cos(static_cast<double>(ang(b.counter, 136.53334f/*0x004C4CA4*/))) * s) * 4.0f);
         Mat4 m = base;
         mx::Scale(m, c, s, c);
         BloodDraw(0x1AEC, m, -1.0f);
-        const float sn = static_cast<float>(std::sin(static_cast<double>(ang(b.counter, 136.53334f/*0x004C4CA4*/))) * s);
+        const float sn = static_cast<float>(game::dm::sin(static_cast<double>(ang(b.counter, 136.53334f/*0x004C4CA4*/))) * s);
         const float d = sn + sn, z = d + d, z2 = d * -2.0f;
         const float ss = static_cast<float>(s * 0.5);
         const float xs[4] = { d, -d, d, -d }, zs[4] = { z, z, z2, z2 };
@@ -1060,7 +1061,7 @@ void World::Impl::TaskBloodPool(Task& t) {
         return;
     }
     if (++b.fade == 0x28) ts.KillCurrent();
-    const float c = static_cast<float>(static_cast<float>(std::cos(static_cast<double>(ang(b.fade, 409.6f/*0x004C4CB4*/))) * s) * 4.0f);
+    const float c = static_cast<float>(static_cast<float>(game::dm::cos(static_cast<double>(ang(b.fade, 409.6f/*0x004C4CB4*/))) * s) * 4.0f);
     b.alpha = b.alpha - 0.025f;
     Mat4 m = base;
     mx::Scale(m, c, s, c);

@@ -1047,7 +1047,10 @@ std::string DictionaryUserFile(std::string_view code) {
     return g_prefix + ".typing.lang-" + (code.empty() ? std::string("en-GB") : std::string(code)) + ".json";
 }
 
+namespace { bool g_networkEdits = false; }   // the host's edits are installed: the user's files are neither read nor written
+
 bool DictionarySaveUser() {
+    if (g_networkEdits) return true;
     const std::string path = DictionaryUserFile(TypingLanguageCode());
     const UserTranslations& u = User();
     if (path.empty()) return u.translations.empty();   // no save path: edits live in memory only, so report that they were not written
@@ -1073,6 +1076,7 @@ void Quarantine(std::string_view code, const std::string& path, const std::vecto
 std::string DictionaryLoadProblem(std::string_view code) { return code == g_loadProblemCode ? g_loadProblem : std::string(); }
 
 bool DictionaryLoadUser(std::string_view code) {
+    if (g_networkEdits) return true;
     const std::string path = DictionaryUserFile(code);
     if (path.empty()) return true;
     std::ifstream in(path, std::ios::binary);
@@ -1102,6 +1106,36 @@ bool DictionaryLoadUser(std::string_view code) {
         return false;
     }
     return true;
+}
+
+std::string DictionaryUserJson() {
+    const auto it = g_user.find(ActiveCode());
+    return it == g_user.end() || it->second.translations.empty() ? std::string() : TranslationsToJson(it->second);
+}
+
+bool DictionaryNetworkInstall(const std::string& json, std::string& problem) {
+    g_networkEdits = true;
+    DictionaryResetAll();
+    if (json.empty()) return true;
+    std::vector<std::string> problems;
+    UserTranslations file;
+    std::string keyProblem;
+    if (!EnsureKeys(keyProblem) || !TranslationsFromJson(json, file, problems) || file.language != ActiveCode() ||
+        !ApplyTranslations(file, true, problems, nullptr)) {
+        problem = !keyProblem.empty() ? keyProblem : problems.empty() ? std::string("the host's word lists are for another language") : problems.front();
+        DictionaryResetAll();
+        return false;
+    }
+    return true;
+}
+
+bool DictionaryNetworkActive() { return g_networkEdits; }
+
+void DictionaryNetworkEnd() {
+    if (!g_networkEdits) return;
+    g_networkEdits = false;
+    DictionaryResetAll();
+    DictionaryLoadUser(TypingLanguageCode());
 }
 
 void DictionaryInstallHook() {

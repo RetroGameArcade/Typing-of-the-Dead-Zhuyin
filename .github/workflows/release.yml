@@ -181,4 +181,4 @@ jobs:
           [ "$(ls | wc -l)" -eq 4 ] || { echo "expected 4 packages" >&2; exit 1; }
           sha256sum todi18n_* > SHA256SUMS
           cat SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-from-tag todi18n_* SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "todi18n ${GITHUB_REF_NAME#v}" --notes-from-tag todi18n_* SHA256SUMS

@@ -11,6 +11,7 @@
 // basic operation), qword constants take part in a float-rounded operation (float(double op double)).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -42,12 +43,12 @@ float Bits(uint32_t u) {
 int Ftol(float f) { return static_cast<int>(f); }  // __ftol 0x004ACF50 (truncation)
 
 // fild a; fmul qword [0x004C4370] (rounded to float); fsin / fcos (extended)
-double Sin(int a) { return std::sin(static_cast<double>(static_cast<float>(static_cast<double>(a) * kToRad))); }
-double Cos(int a) { return std::cos(static_cast<double>(static_cast<float>(static_cast<double>(a) * kToRad))); }
+double Sin(int a) { return game::dm::sin(static_cast<double>(static_cast<float>(static_cast<double>(a) * kToRad))); }
+double Cos(int a) { return game::dm::cos(static_cast<double>(static_cast<float>(static_cast<double>(a) * kToRad))); }
 
 // fpatan(y, x); fmul qword k; __ftol
 int Atan2Angle(float y, float x, double k = kToAngle) {
-    return Ftol(static_cast<float>(std::atan2(static_cast<double>(y), static_cast<double>(x)) * k));
+    return Ftol(static_cast<float>(game::dm::atan2(static_cast<double>(y), static_cast<double>(x)) * k));
 }
 
 // The bat object (block 0x2A0); EnemyTask supplies +0x34 flags, +0x40 position, +0x64 angles, +0x70 view position,
@@ -376,7 +377,7 @@ void State4(World::Impl& w, BatTask& a) {
         a.pos[2] = a.v[2] + a.pos[2];
         d = Ftol(static_cast<float>(roll) * F32(w.exe, 0x004DBC78));
     } else {
-        Mat4 m = Mat4::Identity();  // push; identity; RotY(+0x1F0); (sin(+0x1FC), 0, 0) transformed
+        Mat4 m = Mat4::Identity();  // push; identity; RotY(+0x1F0); (game::dm::sin(+0x1FC), 0, 0) transformed
         mx::RotY(m, a.baseYaw);
         const float in[3] = { static_cast<float>(Sin(a.swoop)), 0.0f, 0.0f };
         float out[3];

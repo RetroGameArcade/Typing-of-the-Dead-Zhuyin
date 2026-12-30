@@ -9,6 +9,7 @@ void StartStaffRoll(World::Impl& world, int entry);   // Boss select entry 10 (A
 bool StaffRollFrame(World::Impl& world);               // game mode 6 sub-state 0xD; true when it handed back to the select
 bool CreditsRollActive(World::Impl& world);
 bool QueueCreditsRollText(World::Impl& world, std::string_view text);
+char CreditsRollNextChar(World::Impl& world);          // the debug auto typer: the next letter of the typed roll, 0 = none
 // One frame; true on the frame the roll has ended (Todus.exe 0x41F0CC sets 0xA379F8).
 bool CreditsRollFrame(World::Impl& world);
 }

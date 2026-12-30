@@ -1,4 +1,5 @@
 #include "game/world.h"
+#include "game/dmath.h"
 #include "game/world_tod_menu.h"
 
 #include <map>
@@ -1658,7 +1659,7 @@ bool World::Load(const std::string& gameDir, int eventMode, std::string* error) 
     }
     double halfFov = 0;
     w.exe.Read(tod::kHalfFov, &halfFov, 8);
-    w.focal = static_cast<float>(240.0 / std::tan(halfFov));  // Render_BeginWorld 0x004184C0
+    w.focal = static_cast<float>(240.0 / game::dm::tan(halfFov));  // Render_BeginWorld 0x004184C0
     return true;
 }
 
@@ -1733,6 +1734,7 @@ void World::Step() {
     impl_->feedback = {};
     impl_->hud.polFileLoads.clear();  // this frame's pol file loads (FillHud appends)
     impl_->Step();
+    impl_->DrawNetworkMessage();
     if (impl_->modes) impl_->modes->clockOverride = -0x7FFFFFFF;  // SetWallClock: one frame
 }
 void World::SetWallClock(int count) {
@@ -1847,6 +1849,8 @@ void World::SetInput(int player, const WorldInput& in) {
     }
     if (impl_->cfg.portTyping && impl_->cfg.eventMode == 8) impl_->tutorial.paceKeys |= uint8_t((in.typingItems >> 5) & 3);
     if (impl_->cfg.portTyping) impl_->typingItemKeys[player] |= in.typingItems & 15;
+    if (!in.pauseKeys.empty() && impl_->cfg.portNetwork && impl_->paused && player == impl_->pausePlayer)   // only the player who paused steers the pause screen
+        for (const char k : in.pauseKeys) PortPauseKey(static_cast<unsigned char>(k));
     impl_->input[player] = in;
     impl_->inputEdge[player] = true;
 }

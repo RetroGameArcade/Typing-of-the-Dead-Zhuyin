@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import typing_layouts as L
 from typing_civilian import prepare_civilian_bank
 from typing_name_font import prepare_name_font
+from typing_network_screen import prepare_network_screen
 
 SOURCE_COMMON = 0x0CEB5800
 SOURCE_STAGE = 0x0CEB5A00
@@ -409,6 +410,9 @@ def main():
     wordmark, wordmark_sprite, branding = prepare_wordmark(source, args.source)
     resources.append(wordmark)
     sprites.append(wordmark_sprite)
+    network, network_sprites = prepare_network_screen(source, args.source)   # sprites 0xFD5 + record
+    resources.append(network)
+    sprites.extend(network_sprites)
 
     palettes = []
     address = L.PALETTES

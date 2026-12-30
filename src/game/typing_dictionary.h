@@ -140,4 +140,15 @@ bool DictionaryLoadUser(std::string_view code);
 std::string DictionaryLoadProblem(std::string_view code);
 void DictionaryInstallHook();
 
+// ---- a network game (docs/NETWORK.md): both machines play with the HOST's edits of the language
+// The active language's edits as the text of the user's file ("todi18n-translations" JSON); empty when the language has no edits.
+std::string DictionaryUserJson();
+// Replaces the active language's edits by `json` (the host's; empty = the shipped words) in memory only: until DictionaryNetworkEnd no file
+// is read or written, so the player's own file stays as it is. False with `problem` set when the host's text cannot be used here.
+bool DictionaryNetworkInstall(const std::string& json, std::string& problem);
+// Gives the player's own edits of the active language back (from the user's file) and lifts the file lock. Harmless when not installed.
+void DictionaryNetworkEnd();
+// True between DictionaryNetworkInstall and DictionaryNetworkEnd: the language is the host's and must not be changed by the saved settings.
+bool DictionaryNetworkActive();
+
 }  // namespace game

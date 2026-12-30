@@ -2,6 +2,7 @@
 // (world_test --stage-start 70806 on build\scene_capture_auto_st6.txt) are in the old stage6 note (removed).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -343,8 +344,8 @@ void SpawnSlide44(World::Impl& w, const SpawnRecord& r) {  // 0x004734A0
     k->objMesh = r.ParamS32(8);
     const double speed = static_cast<double>(r.ParamS32(0x10));
     const double a0 = F64(w.exe, 0x004E20A8);
-    k->dir[0] = static_cast<float>(std::sin(a0) * speed);
-    k->dir[1] = static_cast<float>(std::cos(a0) * speed);
+    k->dir[0] = static_cast<float>(game::dm::sin(a0) * speed);
+    k->dir[1] = static_cast<float>(game::dm::cos(a0) * speed);
     k->limit = static_cast<float>(r.ParamS32(0x14));
     k->moveFlag = r.ParamS8(0x20);
     k->killFlag = r.ParamS8(0x21);
@@ -358,8 +359,8 @@ void SpawnSlide44(World::Impl& w, const SpawnRecord& r) {  // 0x004734A0
         mx::GetTranslation(m, k->pos);  // 0x004A8CC0
         k->yaw = 0x7555;
         const double a1 = F64(w.exe, 0x004F45C0);
-        k->dir[0] = static_cast<float>(std::sin(a1) * speed);
-        k->dir[1] = static_cast<float>(std::cos(a1) * speed);
+        k->dir[0] = static_cast<float>(game::dm::sin(a1) * speed);
+        k->dir[1] = static_cast<float>(game::dm::cos(a1) * speed);
     }
 }
 
@@ -449,7 +450,7 @@ void TaskKomono62(Task& t) {
         k.anim.frame = k.counter[i];
         const float dx = x - w.camState.pos[0], dz = z - w.camState.pos[2];
         const int16_t yaw = static_cast<int16_t>(static_cast<int>(
-            static_cast<float>(std::atan2(static_cast<double>(dx), static_cast<double>(dz)) * mx::kToAngle)));  // fpatan, fmul, __ftol
+            static_cast<float>(game::dm::atan2(static_cast<double>(dx), static_cast<double>(dz)) * mx::kToAngle)));  // fpatan, fmul, __ftol
         if (w.MotionResident(k.anim.motion)) {  // 0x009A4614 == 2
             World::Impl::DrawMvScope mvScope(w);  // drawn from the model-view chain
             Mat4 m = w.cam.view;

@@ -1,4 +1,5 @@
 #include "props.h"
+#include "game/dmath.h"
 #include "tod_tables.h"
 #include "camera_ids.h"
 
@@ -311,7 +312,7 @@ PropResult HangingProp::Update(PropWorld& w, const HangingTables& t) {
     if (flags & 0x40000000) {
         phase += 0x1000;
         const double k = model == 0x1D0A ? 1024.0 : -1024.0;  // 0x00569178 / 0x00569170
-        rot[1] = swingBase - Ftol(std::sin(phase * kAngle) * k) * amp;
+        rot[1] = swingBase - Ftol(game::dm::sin(phase * kAngle) * k) * amp;
         if (phase > 0xFFFF) {
             rot[1] = swingBase;
             flags &= 0xBFFFFFFF;
@@ -573,7 +574,7 @@ bool DecorWave(Model& m, int k, int phase) {
                 if (t == 0) continue;
                 const int a = ((5 * k - t) * 0x200 + phase) & 0xFFFF;
                 const double c = static_cast<double>(-0.1f);  // float 0x0056470C
-                v.pos[2] = static_cast<float>(static_cast<double>(v.pos[1]) * c * std::sin(a * 9.587379924285257e-05));
+                v.pos[2] = static_cast<float>(static_cast<double>(v.pos[1]) * c * game::dm::sin(a * 9.587379924285257e-05));
             }
         }
     return ok;

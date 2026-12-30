@@ -6,6 +6,7 @@
 // vehicle sinks (+0x34 & 0x4000000) or the rider dies, 0x0045D920 turns the local position / angles into world ones.
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 
 #include "game/mstack.h"
@@ -392,7 +393,7 @@ void Motion0(World::Impl& w, VehicleTask& v) {
 
 // ---- vehicle motion function 9 (0x00445050, training lesson 9: the target thrown up, kept in the air by shots) ----
 // data (ctl +4, 0x38 bytes) in VehicleTask::st4: [0] spin angle, [1..3] spin axis, [4] start yaw to the camera,
-// [5..7] / [8..10] the points left / right of the start (view x -+ tan(pi/8) z), [0xB] count, [0xC] limit by
+// [5..7] / [8..10] the points left / right of the start (view x -+ game::dm::tan(pi/8) z), [0xB] count, [0xC] limit by
 // difficulty {1200, 1500, 1800, 2400, 3000}, [0xD] end timer
 float DF(const int* d, int i) {
     float f;
@@ -402,7 +403,7 @@ float DF(const int* d, int i) {
 void DS(int* d, int i, float f) { memcpy(&d[i], &f, 4); }
 
 int YawTo(World::Impl& w, float x, float z) {  // fpatan(x - cam x, z - cam z) * 0x004C4378, __ftol, movsx
-    return TruncToAngle(std::atan2(static_cast<double>(x - w.cam.pos[0]), static_cast<double>(z - w.cam.pos[2])));
+    return TruncToAngle(game::dm::atan2(static_cast<double>(x - w.cam.pos[0]), static_cast<double>(z - w.cam.pos[2])));
 }
 
 Mat4 CamRotation(World::Impl& w) {  // 0x004A9230(camera 0x009A6040) + 0x004A9FD0(0, 0, 0)
@@ -429,7 +430,7 @@ bool Motion9(World::Impl& w, VehicleTask& v) {  // false: removed
         Mat4 mv = w.cam.view;
         mx::Translate(mv, v.pos[0], v.pos[1], v.pos[2]);
         mx::GetTranslation(mv, v.viewPos);  // 0x004A8CC0 -> +0x70
-        const float t = static_cast<float>(std::tan(0.39269908169872414 /* pi/8 (Hod2 double, no verified Tod address) */));  // fptan (24-bit)
+        const float t = static_cast<float>(game::dm::tan(0.39269908169872414 /* pi/8 (Hod2 double, no verified Tod address) */));  // fptan (24-bit)
         const float k = t * v.viewPos[2];
         const float l[3] = { v.viewPos[0] - k, v.viewPos[1], v.viewPos[2] };
         float p[3];

@@ -588,6 +588,13 @@ struct World::Impl : public EventHost, public CrtRand::Observer {
     bool skipRequest = false;        // 0x009A1A18
     int skip2230 = 0;                // 0x009A2230
     WorldInput input[2];             // device state written by SetInput (gun slots 0 / 6)
+    WorldNetwork* net = nullptr;     // the host program's session (World::SetNetwork)
+    std::string netMessage;          // a network game ended: the message drawn over the game that goes on locally
+    bool netMessageRight = false;    // the client's side of the screen
+    int netMessageFrames = 0;        // frames left to draw it
+    void DrawNetworkMessage();       // world_tod_network.cpp: one frame of the message
+    bool netGameLeft = false;        // a network game went back to the main menu (Mode Select: Escape)
+    bool netStartRequested = false;  // the Network screen connected: the host program starts the game
     bool inputEdge[2] = {};          // input[p].pressed not consumed yet
     uint32_t pressed = 0, held = 0;  // 0x009C9028 / 0x009C9034 (P1 bits 0..11, P2 << 16)
     void InputFrame();               // Game_UpdateInput 0x0040E4D0 (latch, shots, buttons, gun records)
@@ -1328,6 +1335,9 @@ struct World::Impl : public EventHost, public CrtRand::Observer {
         } kbSetup;
         // Password Entry (todScreen 4): the typed text (upper case only as typed with Shift), 0 = entry, 2 = the "VS CPU" paper
         struct PasswordEntry { std::string text, pending; int sub = 0, frame = 0; bool flagsLoaded = false; uint32_t flags = 0; bool resetRequest = false; int resetChoice = 1; } password;
+        // NETWORK CONNECTION (todScreen 12, world_tod_network.cpp): the original's states 1 menu, 4 INPUT IP ADDRESS, 5 the join's PLEASE WAIT,
+        // 6 PLEASE WAIT (hosting), 9 FAILED, 10 CANCEL; ip = the typed address (digits and '.', 15 at most), pending = typed characters not yet taken
+        struct NetworkMenu { int state = 1, cursor = 0, age = 0; std::string ip, pending; bool anyKey = false; } network;
         int todScreen = 0, todSel = 1, todScreenAge = 0;  // 1: the arcade's Mode Select (Training / Story), world_tod_menu.cpp TodScreenFrame
         float todScale[11] = {}, todLight[11] = {};
         // VS CPU opponent select (todScreen 10, world_tod_vscpu_select.cpp); counter = obj[0x1330], the paper runs while it is < 0x259.

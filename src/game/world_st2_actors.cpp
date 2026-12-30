@@ -2,6 +2,7 @@
 // the verification are in the old stage2 note (removed) (world_test --stage-start 14659 on build\scene_capture_auto_st2.txt).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstdio>
 #include <cstring>
 
@@ -1211,7 +1212,7 @@ void TaskKomono35(Task& t) {
             w.exe.Read(0x004DA510, &k2pi, 8);
             // fild; fmul qword 2pi/65536; fsin; fmul qword 1536.0 (0x005690B0); __ftol (24-bit: products rounded to float)
             const float a = static_cast<float>(static_cast<double>(p) * k2pi);
-            k.yaw = static_cast<int>(static_cast<float>(std::sin(static_cast<double>(a)) * 1536.0));
+            k.yaw = static_cast<int>(static_cast<float>(game::dm::sin(static_cast<double>(a)) * 1536.0));
             if (p > 0x8000) {
                 k.phase = 0;
                 k.yaw = 0;

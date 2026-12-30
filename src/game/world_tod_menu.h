@@ -24,6 +24,10 @@ void TodVsCpuStart(World::Impl& w);   // world_tod_menu.cpp: Chapter Select with
 vscpu::Progress TodVsCpuProgress(World::Impl& w);
 bool TodVsCpuRecordWin(World::Impl& w, int opp, int chapter);
 bool TodPasswordFrame(World::Impl& w, uint32_t buttons);
+// NETWORK CONNECTION (todScreen 12, world_tod_network.cpp). Open returns false (the drum stays) when the bank has no network sprites.
+void TypingSettingsLoadOnce(World::Impl& w);   // world_tod_menu.cpp: the saved rules (once)
+bool TodNetworkOpen(World::Impl& w);
+bool TodNetworkFrame(World::Impl& w, uint32_t buttons);
 uint32_t TodRewardFlags(World::Impl& w);   // loaded from <save>.typing.unlocks on first use
 // The arcade's Mode Select drawn over the library scene of a running stage (game mode 6). Returns 1: Story chosen, -1: back, 0: shown.
 int TodModeSelectFrame(World::Impl& w);

@@ -89,7 +89,7 @@ def main():
         key = (kind, name.decode() if name.decode() in ("typing_name_font.bin", "typing_wordmark.bin") else tod_name(name))
         oldres[key] = (fid, payload, models, tex, pal, can)
     newres = {(r[0], r[2].decode()): r for r in new["resources"]}
-    extra = {(0, "boss1z.bin"), (1, "boss1z.bin")}  # the only addition: a HOTD2-version file the old bank did not carry
+    extra = {(0, "boss1z.bin"), (1, "boss1z.bin"), (1, "typing_network.bin")}  # additions: a HOTD2-version file the old bank did not carry, and the generated Network screen
     check(set(oldres) <= set(newres) and set(newres) - set(oldres) == extra, f"resource set differs: only old {sorted(set(oldres)-set(newres))[:5]} only new {sorted(set(newres)-set(oldres))[:5]}")
     rev_model = {v: k for k, v in omodel.items()}
     generated = 0
@@ -120,7 +120,7 @@ def main():
     print(f"civilian block: {len(diff)} words differ from the old bank, all callbacks / camera / motion ids")
 
     # sprites
-    check(len(new["sprites"]) == len(old["sprites"]) == 0xFD5, "sprite count")
+    check(len(old["sprites"]) == 0xFD5 and len(new["sprites"]) == 0xFD5 + 27, "sprite count (the old ones + the 27 of the Network screen)")
     for i, ((f, t), (of, ot)) in enumerate(zip(new["sprites"], old["sprites"])):
         check(t == ot and f == (of - 0x10000 if i < 0xF74 else of), f"sprite {i}")
     check(len(new["rewards"]) == 3, "rewards")
@@ -158,8 +158,8 @@ def main():
     # identity: no namespaced id anywhere
     check(all(i < 0x4000 for ids, _ in new["cameras"] for i in ids), "camera id >= 0x4000")
     check(all(m < 0x4000 for r in new["resources"] for m in r[4]), "model id >= 0x4000")
-    check(all(r[1] < 0x10000 or r[1] in (0x10300, 0x10301) for r in new["resources"]), "file id in the 0x10000 namespace")
-    check(all(f < 0x10000 or f in (0x10300, 0x10301) for f, _ in new["sprites"]), "sprite file in the 0x10000 namespace")
+    check(all(r[1] < 0x10000 or r[1] in (0x10300, 0x10301, 0x10302) for r in new["resources"]), "file id in the 0x10000 namespace")
+    check(all(f < 0x10000 or f in (0x10300, 0x10301, 0x10302) for f, _ in new["sprites"]), "sprite file in the 0x10000 namespace")
     print("MISMATCHES:", len(bad))
     return 1 if bad else 0
 

@@ -8,6 +8,7 @@
 // whose per-node draw 0x0040F960 moves the seam vertices of each segment onto its neighbour (BatSkelDraw below).
 
 #include <algorithm>
+#include "game/dmath.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -36,11 +37,11 @@ int8_t S8(const ExeImage& exe, uint32_t va) {
 }
 
 // fild a; fmul qword 2pi/65536 (rounded to float at 24-bit precision); fsin / fcos (not rounded)
-double SinA(int a) { return std::sin(static_cast<double>(static_cast<float>(static_cast<double>(a) * mx::kToRad))); }
-double CosA(int a) { return std::cos(static_cast<double>(static_cast<float>(static_cast<double>(a) * mx::kToRad))); }
+double SinA(int a) { return game::dm::sin(static_cast<double>(static_cast<float>(static_cast<double>(a) * mx::kToRad))); }
+double CosA(int a) { return game::dm::cos(static_cast<double>(static_cast<float>(static_cast<double>(a) * mx::kToRad))); }
 // fpatan(x, z); fmul qword 65536/2pi (rounded); __ftol
 int Atan2A(float x, float z) {
-    return static_cast<int>(static_cast<float>(std::atan2(static_cast<double>(x), static_cast<double>(z)) * mx::kToAngle));
+    return static_cast<int>(static_cast<float>(game::dm::atan2(static_cast<double>(x), static_cast<double>(z)) * mx::kToAngle));
 }
 
 // The second animation system (Anim_DrawSkeleton 0x0040F520 with node walker 3 = 0x0040F7B0): anim block at ctl + 0x70,

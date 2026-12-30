@@ -2,6 +2,7 @@
 // the verification are in the old stage3 note (removed) (world_test --stage-start 29736 on build\scene_capture_auto_st3.txt).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstdio>
 #include <cstring>
 
@@ -201,10 +202,10 @@ void TaskKomono1(Task& t) {
             memcpy(&z, &rec[i][2], 4);
             if (k.kind == 0 && !(z <= zmax)) continue;
             const int a = (e + static_cast<int>(x) * 600) & 0xFFFF;  // _ftol
-            const float pa = static_cast<float>(std::sin(static_cast<double>(static_cast<float>(a * mx::kToRad))) * amp);
+            const float pa = static_cast<float>(game::dm::sin(static_cast<double>(static_cast<float>(a * mx::kToRad))) * amp);
             uv[i][0] = pa + uv[i][0];
             const int b = (e + static_cast<int>(z) * 600) & 0xFFFF;
-            const float pb = static_cast<float>(std::cos(static_cast<double>(static_cast<float>(b * mx::kToRad))) * amp);
+            const float pb = static_cast<float>(game::dm::cos(static_cast<double>(static_cast<float>(b * mx::kToRad))) * amp);
             float v = pb + uv[i][1];
             uint32_t vb;
             memcpy(&vb, &v, 4);
@@ -378,7 +379,7 @@ void TaskKomono43(Task& t) {
         double k2pi = 0;
         exe.Read(0x004DA510, &k2pi, 8);
         const float a = static_cast<float>(static_cast<double>(old) * k2pi);
-        const float prod = static_cast<float>(std::sin(static_cast<double>(a)) * static_cast<double>(k.amp));
+        const float prod = static_cast<float>(game::dm::sin(static_cast<double>(a)) * static_cast<double>(k.amp));
         k.pos[1] = prod + k.baseY;
         if ((k.phase & 0xFFFF) == 0) {
             const int s1 = w.Rand(0x0046D26D) & 1;

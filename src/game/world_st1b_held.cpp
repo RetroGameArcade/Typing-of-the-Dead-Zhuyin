@@ -6,6 +6,7 @@
 // See the old stage1b note (removed). CONFIRMED / CODE as in world_st1b.cpp.
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 #include <set>
 
@@ -61,15 +62,15 @@ int AngS16(double a) {
     return static_cast<int16_t>(static_cast<int>(f));
 }
 
-// 0x00401720(dx, dy, dz, &a, &b): a = atan2(-dz, dx); b = atan2(dy, dx / cos a) (or -dz / sin a near +-90 degrees)
+// 0x00401720(dx, dy, dz, &a, &b): a = game::dm::atan2(-dz, dx); b = game::dm::atan2(dy, dx / cos a) (or -dz / sin a near +-90 degrees)
 void DirAngles401720(float dx, float dy, float dz, int* a, int* b) {
-    const int ia = AngS16(std::atan2(-static_cast<double>(dz), static_cast<double>(dx)));
+    const int ia = AngS16(game::dm::atan2(-static_cast<double>(dz), static_cast<double>(dx)));
     *a = ia;
     const float ang = static_cast<float>(static_cast<double>(ia) * mx::kToRad);
     float v;
-    if (((ia + 0x2000) & 0x4000) == 0) v = static_cast<float>(static_cast<double>(dx) / std::cos(static_cast<double>(ang)));
-    else v = -static_cast<float>(static_cast<double>(dz) / std::sin(static_cast<double>(ang)));
-    *b = AngS16(std::atan2(static_cast<double>(dy), static_cast<double>(v)));
+    if (((ia + 0x2000) & 0x4000) == 0) v = static_cast<float>(static_cast<double>(dx) / game::dm::cos(static_cast<double>(ang)));
+    else v = -static_cast<float>(static_cast<double>(dz) / game::dm::sin(static_cast<double>(ang)));
+    *b = AngS16(game::dm::atan2(static_cast<double>(dy), static_cast<double>(v)));
 }
 
 // 0x004A9FD0: translation row of the top matrix = v
@@ -132,10 +133,10 @@ Grip HandsGrip(World::Impl& w, EnemyTask& h, float dy) {
     float u4[3], u7[3];
     up(mv4, u4);
     up(mv7, u7);
-    const int s = AngS16(std::atan2(static_cast<double>(u7[2]), static_cast<double>(u7[1])));
+    const int s = AngS16(game::dm::atan2(static_cast<double>(u7[2]), static_cast<double>(u7[1])));
     double kneg = 0;
     w.exe.Read(0x004DA528, &kneg, 8);  // -65536 / 2pi
-    const int e = static_cast<int>(static_cast<float>(std::atan2(static_cast<double>(u4[2]), static_cast<double>(u4[1])) * kneg));
+    const int e = static_cast<int>(static_cast<float>(game::dm::atan2(static_cast<double>(u4[2]), static_cast<double>(u4[1])) * kneg));
     int d = (-s - e) & 0xFFFF;
     if (d >= 0x8000) d -= 0x10000;
     g.roll = d / 2 + 0x8000 + s;
@@ -249,7 +250,7 @@ int HeldFloor(World::Impl& w, HeldTask& k) {
     } else {
         const float up[3] = { 0.0f, 1.0f, 0.0f };
         const int tilt = AngleBetween(w.cac64, up);  // 0x00401D70
-        const int yaw = AngS16(std::atan2(static_cast<double>(w.cac64[0]), static_cast<double>(w.cac64[2])));
+        const int yaw = AngS16(game::dm::atan2(static_cast<double>(w.cac64[0]), static_cast<double>(w.cac64[2])));
         m = l40;
         mx::RotY(m, yaw);
         mx::RotX(m, tilt);
@@ -334,7 +335,7 @@ int HeldFloor(World::Impl& w, HeldTask& k) {
         k.axis[2] = l[1] * lever;
         k.spin[0] = static_cast<int>(static_cast<float>(k.spin[0]) * 0.99f);
         const float len = std::sqrt(l[2] * l[2] + l[1] * l[1]);
-        const int a = AngS16(std::atan2(static_cast<double>(len), static_cast<double>(h14)));
+        const int a = AngS16(game::dm::atan2(static_cast<double>(len), static_cast<double>(h14)));
         k.spin[2] = static_cast<int>(static_cast<float>(a) * 0.975f);
     }
     if (0.0f < t74[1] || 0.0f < c4[1]) {
@@ -367,7 +368,7 @@ int HeldFloor(World::Impl& w, HeldTask& k) {
         }
     }
     const float ang = static_cast<float>(static_cast<double>(pb) * mx::kToRad);
-    float roll = static_cast<float>(std::cos(static_cast<double>(ang)) * static_cast<double>(k.spin[0]));
+    float roll = static_cast<float>(game::dm::cos(static_cast<double>(ang)) * static_cast<double>(k.spin[0]));
     roll = roll * (corner ? h10 : h0C);
     roll = roll * 3.0517578e-05f;
     m = l40;

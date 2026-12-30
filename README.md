@@ -8,9 +8,10 @@
 - **Typing languages:** 33 languages and variants, each with its own word lists, keyboard rules and glyph atlases, including right-to-left and joined scripts, Indic scripts, Chinese, Japanese and Korean (see [docs/TOD-LANGUAGES.md](docs/TOD-LANGUAGES.md)). Switch in Options > Language settings.
 - **Configuration Mode:** edit the typing word lists of every language, see how much of each language is translated, and share lists as files (see [docs](docs/tod-parity/config-mode/README.md)).
 - **Two players:** two physical keyboards, one per player; Options > Keyboard setup assigns them and shows each keyboard's layout (detected, or chosen from a filterable list).
+- **Network play:** two players on the same local network, from the main menu's Network entry (todi18n to todi18n only; see [docs/NETWORK.md](docs/NETWORK.md)).
 - **Keyboard layouts:** the on-screen keyboard shows your layout (US, German, French, Italian, Spanish, Latin American, Georgian, Romanian, Turkish, Persian, Bengali, Arabic).
 - **Controls:** keyboard only; per-key lighting on Keychron keyboards ([docs/KEYCHRON-LEDS.md](docs/KEYCHRON-LEDS.md)).
-- **Platforms:** Windows (x86 / x64), Linux x86-64, ARM (aarch64, Raspberry Pi); WASM is planned ([docs/WASM-PORT.md](docs/WASM-PORT.md)); Android (armeabi-v7a, sideloaded APK: [docs/ANDROID-INSTALL.md](docs/ANDROID-INSTALL.md); background in [docs/ANDROID-PORT.md](docs/ANDROID-PORT.md)).
+- **Platforms:** Windows (x86 / x64), Linux x86-64, ARM (aarch64, Raspberry Pi); WASM is planned ([docs/WASM-PORT.md](docs/WASM-PORT.md)); Apple Silicon Macs are planned, unsigned ([docs/MACOS-PORT.md](docs/MACOS-PORT.md)); Android (armeabi-v7a, sideloaded APK: [docs/ANDROID-INSTALL.md](docs/ANDROID-INSTALL.md); background in [docs/ANDROID-PORT.md](docs/ANDROID-PORT.md)).
 
 ## Translate
 

@@ -5,6 +5,7 @@
 // (build\scene_capture_play1full.txt / play2full.txt); CODE = read in code, not exercised by the captures.
 
 #include <algorithm>
+#include "game/dmath.h"
 #include <cmath>
 #include <cstring>
 
@@ -280,7 +281,7 @@ void World::Impl::HitShake() {
         exe.Read(0x004DA510, &k2pi, 8);
         const float a = static_cast<float>(static_cast<double>(shakeTimer * 0x1800) * k2pi);
         const float k = static_cast<float>(shakeTimer) * F32(exe, 0x004DA4F0);
-        const float v = static_cast<float>(std::cos(static_cast<double>(a)) * static_cast<double>(k));
+        const float v = static_cast<float>(game::dm::cos(static_cast<double>(a)) * static_cast<double>(k));
         shake = static_cast<int>(v);
         return;
     }
@@ -367,6 +368,7 @@ void World::Impl::Mode6Frame() {
             attackers = 0;
             Sound(0x500A9);
             front.modeRequest = 4;
+            if (cfg.portNetwork) netGameLeft = true;   // the session ends with the game
             return;
         }
     }

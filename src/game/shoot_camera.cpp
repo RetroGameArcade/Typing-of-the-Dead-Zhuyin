@@ -1,4 +1,5 @@
 #include "game/shoot_camera.h"
+#include "game/dmath.h"
 
 #include <cmath>
 #include <cstring>
@@ -25,8 +26,8 @@ float AngleToRadians(int angle) { return static_cast<float>(angle * kFromAngle);
 // fsincos of the float angle, results stored as floats (0x004A99F0 / 0x004A9AE0 / 0x004A9BD0)
 void SinCos(int angle, float* s, float* c) {
     const double a = AngleToRadians(angle);
-    *s = static_cast<float>(std::sin(a));
-    *c = static_cast<float>(std::cos(a));
+    *s = static_cast<float>(game::dm::sin(a));
+    *c = static_cast<float>(game::dm::cos(a));
 }
 }  // namespace
 
@@ -133,24 +134,24 @@ int TruncToAngle(double radians) {
 
 // 0x004016B0 Cam_DirToAngles
 void DirToAngles(float x, float y, float z, int* pitch, int* yaw) {
-    const int a = TruncToAngle(std::atan2(static_cast<double>(x), static_cast<double>(z)));
+    const int a = TruncToAngle(game::dm::atan2(static_cast<double>(x), static_cast<double>(z)));
     *yaw = a;
     const double r = AngleToRadians(a);
     float d;
-    if (((a + 0x2000) & 0x4000) == 0) d = static_cast<float>(z / std::cos(r));
-    else d = static_cast<float>(x / std::sin(r));
-    *pitch = -TruncToAngle(std::atan2(static_cast<double>(y), static_cast<double>(d)));
+    if (((a + 0x2000) & 0x4000) == 0) d = static_cast<float>(z / game::dm::cos(r));
+    else d = static_cast<float>(x / game::dm::sin(r));
+    *pitch = -TruncToAngle(game::dm::atan2(static_cast<double>(y), static_cast<double>(d)));
 }
 
 // 0x00401790
 void DirToAnglesXY(float x, float y, float z, int* a, int* b) {
-    const int bb = TruncToAngle(std::atan2(static_cast<double>(y), static_cast<double>(x)));
+    const int bb = TruncToAngle(game::dm::atan2(static_cast<double>(y), static_cast<double>(x)));
     *b = bb;
     const double r = AngleToRadians(bb);
     float d;
-    if (((bb + 0x2000) & 0x4000) == 0) d = static_cast<float>(x / std::cos(r));
-    else d = static_cast<float>(y / std::sin(r));
-    *a = -TruncToAngle(std::atan2(static_cast<double>(z), static_cast<double>(d)));
+    if (((bb + 0x2000) & 0x4000) == 0) d = static_cast<float>(x / game::dm::cos(r));
+    else d = static_cast<float>(y / game::dm::sin(r));
+    *a = -TruncToAngle(game::dm::atan2(static_cast<double>(z), static_cast<double>(d)));
 }
 
 // 0x00401D70
@@ -160,7 +161,7 @@ int AngleBetween(const float a[3], const float b[3]) {
     const float lb = (b[0] * b[0] + b[1] * b[1]) + b[2] * b[2];
     const float r = la * lb - dot * dot;
     const float s = std::sqrt(r);  // a negative r gives NaN -> __ftol indefinite -> 0
-    return TruncToAngle(std::atan2(static_cast<double>(s), static_cast<double>(dot)));
+    return TruncToAngle(game::dm::atan2(static_cast<double>(s), static_cast<double>(dot)));
 }
 
 // 0x00401DF0
@@ -189,7 +190,7 @@ void TurnToward(const float pos[3], const float lookAt[3], const float target[3]
     s.Translate(-pos[0], -pos[1], -pos[2]);
     float l[3];
     s.TransformPoint(lookAt, l);
-    const int c = TruncToAngle(std::atan2(static_cast<double>(l[2]), static_cast<double>(l[1])));  // look-at into the xy plane
+    const int c = TruncToAngle(game::dm::atan2(static_cast<double>(l[2]), static_cast<double>(l[1])));  // look-at into the xy plane
     s.LoadIdentity();
     s.RotateX(-c);
     s.RotateY(-a);
@@ -198,10 +199,10 @@ void TurnToward(const float pos[3], const float lookAt[3], const float target[3]
     float t[3];
     s.TransformPoint(target, t);  // computed and unused by the original
     s.TransformPoint(lookAt, l);
-    const int dAng = TruncToAngle(std::atan2(static_cast<double>(l[1]), static_cast<double>(l[0])));
+    const int dAng = TruncToAngle(game::dm::atan2(static_cast<double>(l[1]), static_cast<double>(l[0])));
     const int e = (dAng * num) / (num + den);  // idiv: truncates toward zero
     const double ang = AngleToRadians(e);
-    const float v[3] = { static_cast<float>(std::cos(ang) * 100.0), static_cast<float>(std::sin(ang) * 100.0), 0.0f };
+    const float v[3] = { static_cast<float>(game::dm::cos(ang) * 100.0), static_cast<float>(game::dm::sin(ang) * 100.0), 0.0f };
     s.LoadIdentity();
     s.Translate(pos[0], pos[1], pos[2]);
     s.RotateZ(b);
@@ -222,7 +223,7 @@ void NormalizeAngles(MtxStack& s, int* pitch, int* yaw, int* roll) {
     s.RotateX(-*pitch);
     s.RotateY(-*yaw);
     s.TransformDir(v, w);
-    *roll = TruncToAngle(std::atan2(static_cast<double>(w[1]), static_cast<double>(w[0])));
+    *roll = TruncToAngle(game::dm::atan2(static_cast<double>(w[1]), static_cast<double>(w[0])));
     s.Pop();
 }
 

@@ -1,4 +1,5 @@
 #include <fstream>
+#include "game/dmath.h"
 #include "game/tod_tables.h"
 #include "game/world_typing_drill_visuals.h"
 #include "game/world_internal.h"
@@ -190,7 +191,7 @@ bool TypingDrillSelectionVisuals(World::Impl& w) {
         Sprite(w,available[i]->icon,192+offset,131,90,0x2000,1,brightness);
     }
 
-    const float pulse=1.f+.05f*std::sin(float(frame%60)*6.2831853071795864769f/60.f);
+    const float pulse=1.f+.05f*game::dm::sin(float(frame%60)*6.2831853071795864769f/60.f);
     Sprite(w,0xEA8,322,194,32.1f,0x200A,pulse);
     // 0x004A7EB4 sets the original target's light to (1, 1, .2).
     w.hudSprites.back().tint[2]=.2f;
@@ -310,7 +311,7 @@ int TodLessonSelectFrame(World::Impl& w, bool left, bool right, bool confirm, bo
 
     // 0x49E360: the pulsing target, the arrows, the speech box.
     const int tick = w.frame % 60;
-    const float pulse = 1.f + .05f * std::sin(float(tick) * 6.2831853071795864769f / 60.f);
+    const float pulse = 1.f + .05f * game::dm::sin(float(tick) * 6.2831853071795864769f / 60.f);
     w.TodSprite(0xEA8, 322, 194, 32.1f, 0x200A);
     if (!w.hudSprites.empty()) {
         auto& d = w.hudSprites.back();

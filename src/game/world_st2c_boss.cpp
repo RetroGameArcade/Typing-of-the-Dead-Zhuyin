@@ -5,6 +5,7 @@
 // Verification: the old stage2c note (removed) (CONFIRMED = frame-exact against scene_capture_auto_st2.txt).
 
 #include <algorithm>
+#include "game/dmath.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -39,21 +40,21 @@ float Bits(uint32_t u) {
 // fild i; fmul qword 2pi/65536; fsin / fcos (24-bit precision control)
 float SinA(int i) {
     const float a = static_cast<float>(static_cast<double>(i) * mx::kToRad);
-    return static_cast<float>(std::sin(static_cast<double>(a)));
+    return static_cast<float>(game::dm::sin(static_cast<double>(a)));
 }
 float CosA(int i) {
     const float a = static_cast<float>(static_cast<double>(i) * mx::kToRad);
-    return static_cast<float>(std::cos(static_cast<double>(a)));
+    return static_cast<float>(game::dm::cos(static_cast<double>(a)));
 }
 
 // fpatan(y, x); fmul 65536/2pi; __ftol; s16
 int AngleOf(float y, float x) {
-    const float v = static_cast<float>(std::atan2(static_cast<double>(y), static_cast<double>(x)) * mx::kToAngle);
+    const float v = static_cast<float>(game::dm::atan2(static_cast<double>(y), static_cast<double>(x)) * mx::kToAngle);
     return static_cast<int16_t>(static_cast<int>(v));
 }
 
 // 0x00477BF0 Boss2_LegAngle(a, b, c, d, e): the angle whose cosine is ((b + c) - a) / (d * e + d * e)
-// (0 for >= 1, 0x8000 for <= -1, 0x4000 for 0; else atan(sqrt(1 - f^2) / f), + 0x8000 when f < 0)
+// (0 for >= 1, 0x8000 for <= -1, 0x4000 for 0; else game::dm::atan(sqrt(1 - f^2) / f), + 0x8000 when f < 0)
 int LegAngle(float a, float b, float c, float d, float e) {
     const float de = d * e;
     const float f = ((b + c) - a) / (de + de);
@@ -61,7 +62,7 @@ int LegAngle(float a, float b, float c, float d, float e) {
     if (f <= -1.0f) return 0x8000;
     if (f == 0.0f) return 0x4000;
     const float s = std::sqrt(1.0f - f * f) / f;
-    const float v = static_cast<float>(std::atan2(static_cast<double>(s), 1.0) * mx::kToAngle);
+    const float v = static_cast<float>(game::dm::atan2(static_cast<double>(s), 1.0) * mx::kToAngle);
     const int r = static_cast<int16_t>(static_cast<int>(v));
     return f > 0.0f ? r : r + 0x8000;
 }

@@ -4,6 +4,7 @@
 // Verification: the old stage2b note (removed).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 
 #include "game/mstack.h"
@@ -458,8 +459,8 @@ void TaskKomono19(Task& t) {
         int a = k.phase1E8;
         a += a < 0x4000 ? 0x1000 : 0x800;
         k.phase1E8 = a;
-        k.rot64[1] = Ftol(static_cast<float>(std::sin(static_cast<double>(static_cast<float>(static_cast<double>(a) * kToRad))) * 1536.0));
-        k.swing = Ftol(static_cast<float>(std::sin(static_cast<double>(static_cast<float>(static_cast<double>(a - 0x2000) * kToRad))) * -4096.0));
+        k.rot64[1] = Ftol(static_cast<float>(game::dm::sin(static_cast<double>(static_cast<float>(static_cast<double>(a) * kToRad))) * 1536.0));
+        k.swing = Ftol(static_cast<float>(game::dm::sin(static_cast<double>(static_cast<float>(static_cast<double>(a - 0x2000) * kToRad))) * -4096.0));
         if (0x8000 < a) {
             k.phase1E8 = 0;
             k.rot64[1] = 0;
@@ -550,8 +551,8 @@ void TaskSplash(Task& t) {
     if (0x934 < ++s.model) w.ts.KillCurrent();
 }
 
-float SinA(int a) { return static_cast<float>(std::sin(static_cast<double>(static_cast<float>(a * kToRad)))); }
-float CosA(int a) { return static_cast<float>(std::cos(static_cast<double>(static_cast<float>(a * kToRad)))); }
+float SinA(int a) { return static_cast<float>(game::dm::sin(static_cast<double>(static_cast<float>(a * kToRad)))); }
+float CosA(int a) { return static_cast<float>(game::dm::cos(static_cast<double>(static_cast<float>(a * kToRad)))); }
 
 // 0x00467080
 void TaskKomono8(Task& t) {
@@ -788,7 +789,7 @@ bool SpawnKomonoSt2(World::Impl& w, const SpawnRecord& r) {
         for (int i = 0; i < 3; ++i) {
             Komono17Task* k = w.NewTask<Komono17Task>(TaskKomono17, 0x00468D10);
             k->idx = static_cast<int16_t>(i);
-            const double s = std::sin(static_cast<double>(static_cast<float>(static_cast<double>(i * 0x4000) * kToRad)));
+            const double s = game::dm::sin(static_cast<double>(static_cast<float>(static_cast<double>(i * 0x4000) * kToRad)));
             const float s5 = static_cast<float>(s * 5.0);  // qword 0x00565E10
             k->pos[0] = r.pos[0] + s5;
             k->pos[1] = static_cast<float>(s * 4.0) + r.pos[1];  // qword 0x004C4CA8

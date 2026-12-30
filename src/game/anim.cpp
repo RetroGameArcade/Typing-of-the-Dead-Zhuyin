@@ -1,4 +1,5 @@
 #include "anim.h"
+#include "game/dmath.h"
 
 #include <algorithm>
 
@@ -133,21 +134,21 @@ Mat4 Mat4::Translate(float x, float y, float z) {
 
 // Same element layout as the engine's in-place matrix-stack rotations (D3DX row-vector conventions).
 Mat4 Mat4::RotateX(int a) {
-    const float c = static_cast<float>(std::cos(a * kAngle)), s = static_cast<float>(std::sin(a * kAngle));
+    const float c = static_cast<float>(game::dm::cos(a * kAngle)), s = static_cast<float>(game::dm::sin(a * kAngle));
     Mat4 r = Identity();
     r.m[5] = c; r.m[6] = s; r.m[9] = -s; r.m[10] = c;
     return r;
 }
 
 Mat4 Mat4::RotateY(int a) {
-    const float c = static_cast<float>(std::cos(a * kAngle)), s = static_cast<float>(std::sin(a * kAngle));
+    const float c = static_cast<float>(game::dm::cos(a * kAngle)), s = static_cast<float>(game::dm::sin(a * kAngle));
     Mat4 r = Identity();
     r.m[0] = c; r.m[2] = -s; r.m[8] = s; r.m[10] = c;
     return r;
 }
 
 Mat4 Mat4::RotateZ(int a) {
-    const float c = static_cast<float>(std::cos(a * kAngle)), s = static_cast<float>(std::sin(a * kAngle));
+    const float c = static_cast<float>(game::dm::cos(a * kAngle)), s = static_cast<float>(game::dm::sin(a * kAngle));
     Mat4 r = Identity();
     r.m[0] = c; r.m[1] = s; r.m[4] = -s; r.m[5] = c;
     return r;

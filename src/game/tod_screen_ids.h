@@ -22,12 +22,13 @@ inline constexpr int kConfigActions = 8;      // Configuration Mode: Edit / Impo
 inline constexpr int kLanguageSettings = 9;   // Options > Language settings (todi18n, not in the original)
 inline constexpr int kVsCpuSelect = 10;       // VS CPU opponent select (original menu entry type 5, unlock bit 0x40)
 inline constexpr int kSoundSettings = 11;     // Options > Sound settings (todi18n, not in the original)
+inline constexpr int kNetwork = 12;           // NETWORK CONNECTION: Join / Create session (original mode 0x12, Todus 0x477260)
 
 inline constexpr int kFirst = kModeSelect;    // ids kFirst..kLast are drawn by TodScreenFrame
-inline constexpr int kLast = kSoundSettings;
+inline constexpr int kLast = kNetwork;
 
-inline constexpr std::array<int, 12> kAll = {kNone, kModeSelect, kRankings, kOptions, kPassword, kLessonSelect, kKeyboardSetup,
-                                             kConfigLanguage, kConfigActions, kLanguageSettings, kVsCpuSelect, kSoundSettings};
+inline constexpr std::array<int, 13> kAll = {kNone, kModeSelect, kRankings, kOptions, kPassword, kLessonSelect, kKeyboardSetup,
+                                             kConfigLanguage, kConfigActions, kLanguageSettings, kVsCpuSelect, kSoundSettings, kNetwork};
 constexpr bool AllDistinct() {
     for (size_t i = 0; i < kAll.size(); ++i)
         for (size_t j = i + 1; j < kAll.size(); ++j)

@@ -9,6 +9,7 @@
 // the old stage3b note (removed). CONFIRMED = frame-exact on build\scene_capture_auto_st3.txt, CODE = read, not exercised.
 
 #include <algorithm>
+#include "game/dmath.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -194,7 +195,7 @@ void TaskHydraMarks(Task& t) {
 }
 
 // 0x00424C10: the water mesh 0x1904 rises around head 0 while its body point is below 0x0055CBB4 (an in-memory edit of
-// the loaded model: every inline vertex within 0x004C43A4 of the point is lifted to sin(ftol((r - d) * 0x0055CBB0)) *
+// the loaded model: every inline vertex within 0x004C43A4 of the point is lifted to game::dm::sin(ftol((r - d) * 0x0055CBB0)) *
 // 0x0055CBA8 - 0x0055CBA0 when that is higher; 24-bit x87, fsin unrounded); kept until the model is reloaded
 void HydraWaterLift(World::Impl& w, const HydraTask& hd) {
     HydraState& h = H(w);
@@ -217,7 +218,7 @@ void HydraWaterLift(World::Impl& w, const HydraTask& hd) {
         if (!(d < r)) continue;
         const int n = static_cast<int>((r - d) * sc);  // _ftol
         const float ang = static_cast<float>(static_cast<double>(n) * mx::kToRad);
-        const float p = static_cast<float>(std::sin(static_cast<double>(ang)) * amp);
+        const float p = static_cast<float>(game::dm::sin(static_cast<double>(ang)) * amp);
         const float y = static_cast<float>(static_cast<double>(p) - base);
         if (y > v[1]) {
             v[1] = y;
@@ -334,8 +335,8 @@ void TaskIntroHead(Task& t) {  // 0x00423050
     } else if (bs == 3) {
         if (h.mode == 0) {
             const double ang = F64(w.exe, 0x004DA4D8), k = F64(w.exe, 0x004DA4D0);
-            a.pos[0] = static_cast<float>(std::sin(ang) * k) + a.pos[0];
-            const float z = static_cast<float>(std::cos(ang) * k) - static_cast<float>(F64(w.exe, 0x004DA4C8));
+            a.pos[0] = static_cast<float>(game::dm::sin(ang) * k) + a.pos[0];
+            const float z = static_cast<float>(game::dm::cos(ang) * k) - static_cast<float>(F64(w.exe, 0x004DA4C8));
             a.pos[2] = z + a.pos[2];
         } else {
             a.pos[0] = a.pos[0] - F32(w.exe, 0x004DA4C4);
@@ -421,8 +422,8 @@ void TaskIntroBody(Task& t) {  // 0x00420550
     case 3: {
         if (h.mode == 0) {
             const double ang = F64(w.exe, 0x004DA4D8), k = F64(w.exe, 0x004DA4D0);
-            a.pos[0] = static_cast<float>(std::sin(ang) * k) + a.pos[0];
-            const float z = static_cast<float>(std::cos(ang) * k) - static_cast<float>(F64(w.exe, 0x004DA4C8));
+            a.pos[0] = static_cast<float>(game::dm::sin(ang) * k) + a.pos[0];
+            const float z = static_cast<float>(game::dm::cos(ang) * k) - static_cast<float>(F64(w.exe, 0x004DA4C8));
             a.pos[2] = z + a.pos[2];
         } else {
             a.pos[0] = a.pos[0] - F32(w.exe, 0x004DA4C4);
@@ -699,7 +700,7 @@ void HeadChain(World::Impl& w, HydraTask& a) {
                 if (a.wobble < 0) ++a.wobble;
                 if (0 <= a.wobble) {
                     a.wobble += 0x200;
-                    const float s = static_cast<float>(std::sin(static_cast<double>(static_cast<float>(a.wobble * mx::kToRad))));
+                    const float s = static_cast<float>(game::dm::sin(static_cast<double>(static_cast<float>(a.wobble * mx::kToRad))));
                     const float v = s * F32(exe, 0x004DA54C);  // fmul / fsub(r) under the 24-bit FPU, __ftol
                     a.az[a.jawA % 27] = static_cast<int>(v - F32(exe, 0x004DA548));
                     a.az[a.jawB % 27] = static_cast<int>(F32(exe, 0x004DA548) - v);
@@ -1742,12 +1743,12 @@ void BodyChain(World::Impl& w, HydraTask& a) {
                 a.qz[1] = p[2];
                 if (st == 12) {
                     const float dx = a.pos[0] - c0.pos[0], dz = a.pos[2] - c0.pos[2];
-                    const int ang = -TruncToAngle(std::atan2(static_cast<double>(dx), static_cast<double>(dz)));  // x 0x0055CB20
+                    const int ang = -TruncToAngle(game::dm::atan2(static_cast<double>(dx), static_cast<double>(dz)));  // x 0x0055CB20
                     const int d = Wrap16(0xC000 - ang - a.yprev[1]);
                     a.yprev[1] += d / 6;
                     n.cur[1] = a.yprev[1];
                     if (h.mode == 0 && a.pass == 4) {
-                        a.yprev[1] = TruncToAngle(std::atan2(static_cast<double>(dx), static_cast<double>(dz))) - 0x4000;
+                        a.yprev[1] = TruncToAngle(game::dm::atan2(static_cast<double>(dx), static_cast<double>(dz))) - 0x4000;
                         n.cur[1] = a.yprev[1];
                     }
                 } else {
@@ -1790,7 +1791,7 @@ void BodyChain(World::Impl& w, HydraTask& a) {
                 }
                 k54 = k;
                 const float dx = x - a.px[i], dz = z - a.pz[i];
-                const int yawA = TruncToAngle(std::atan2(static_cast<double>(dx), static_cast<double>(dz)));
+                const int yawA = TruncToAngle(game::dm::atan2(static_cast<double>(dx), static_cast<double>(dz)));
                 a.px[i + 1] = x;
                 a.py[i + 1] = yTmp;
                 a.pz[i + 1] = z;
@@ -1807,7 +1808,7 @@ void BodyChain(World::Impl& w, HydraTask& a) {
                 const float X = p[0], Y = p[1], Z = p[2];
                 const float ddz = Z - a.qz[i], ddx = X - a.qx[i], ddy = -(Y - a.qy[i]);
                 const float hl = std::sqrt(ddx * ddx + ddz * ddz);
-                const int pitch = TruncToAngle(std::atan2(static_cast<double>(ddy), static_cast<double>(hl)));
+                const int pitch = TruncToAngle(game::dm::atan2(static_cast<double>(ddy), static_cast<double>(hl)));
                 a.qx[i + 1] = X;
                 a.qy[i + 1] = Y;
                 a.qz[i + 1] = Z;
@@ -1838,7 +1839,7 @@ void BodyChain(World::Impl& w, HydraTask& a) {
                     }
                     k54 = k;
                     const float dx = x - a.px[i], dz = z - a.pz[i];
-                    const int a16 = (TruncToAngle(std::atan2(static_cast<double>(dx), static_cast<double>(dz))) + 0x4000) & 0xFFFF;
+                    const int a16 = (TruncToAngle(game::dm::atan2(static_cast<double>(dx), static_cast<double>(dz))) + 0x4000) & 0xFFFF;
                     const int d = Wrap16(a16 - yawAcc - a.yprev[i]);
                     a.yprev[i] = d / 32 + a.yprev[i];
                     n.cur[1] = a.yprev[i];
@@ -1852,7 +1853,7 @@ void BodyChain(World::Impl& w, HydraTask& a) {
             if (0 < i && i <= head) {
                 const int tt = static_cast<int>(static_cast<float>(static_cast<float>(i) * F32(exe, 0x004DA518)) / static_cast<float>(head));
                 const float ang = static_cast<float>(static_cast<double>(tt) * mx::kToRad);
-                const float sv = static_cast<float>(std::sin(static_cast<double>(ang)) * F32(exe, 0x004DA50C));
+                const float sv = static_cast<float>(game::dm::sin(static_cast<double>(ang)) * F32(exe, 0x004DA50C));
                 n.cur[1] = static_cast<int>(sv + static_cast<float>(n.cur[1]));
             }
         }
@@ -2205,7 +2206,7 @@ void TaskBody5(Task& t) {
             }
             if (0x6E <= a.anim.tick[0]) {
                 const float ang = static_cast<float>(static_cast<double>(a.phase) * mx::kToRad);
-                a.pos[1] = static_cast<float>(std::sin(static_cast<double>(ang)) * a.amp) - F32(exe, 0x004DA558);
+                a.pos[1] = static_cast<float>(game::dm::sin(static_cast<double>(ang)) * a.amp) - F32(exe, 0x004DA558);
                 a.phase += a.phaseStep;
                 if (a.phase % 0x10000 == 0) a.amp = a.amp * F32(exe, 0x004DA554);
             }

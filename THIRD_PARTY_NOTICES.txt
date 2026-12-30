@@ -408,3 +408,8 @@ https://www.libsdl.org/ - zlib License
 WiX Toolset 7 (builds the Windows installer, todi18n.msi; its standard dialogs and installer library are part of the MSI)
 https://wixtoolset.org/ - Copyright (c) .NET Foundation and contributors
   Used under the license of the WiX Toolset (Open Source Maintenance Fee EULA, see https://wixtoolset.org/ and https://opensourcemaintenancefee.org/).
+
+fdlibm (src/game/fdlibm: sin, cos, tan, atan, atan2 and their kernels, taken from SDL 3.4.18 src/libm)
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.
+(SDL's own files carry the zlib license; the notice stays at the top of every file.)

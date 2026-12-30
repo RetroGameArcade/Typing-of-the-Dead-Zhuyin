@@ -1,6 +1,7 @@
 // game::World - enemy behaviours first met in stage 5. Status and verification: the old stage5 note (removed).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 
 #include "game/world_st5.h"
@@ -246,8 +247,8 @@ void TaskBurst(Task& t) {
             const int r = w.Rand(0x0043EA1C) & 1;
             k.target = static_cast<int8_t>(r);
             const double a = F64(exe, r == 0 ? 0x004E20B0 : 0x004E20A8);
-            k.tx = static_cast<float>(std::sin(a) * F64(exe, 0x004DB970));
-            k.tz = static_cast<float>(std::cos(a) * F64(exe, 0x004DB970));
+            k.tx = static_cast<float>(game::dm::sin(a) * F64(exe, 0x004DB970));
+            k.tz = static_cast<float>(game::dm::cos(a) * F64(exe, 0x004DB970));
         } else {
             if (w.playersInGame == 0) k.target = 0;
             if (w.playersInGame == 1) k.target = 1;
@@ -275,7 +276,7 @@ void TaskBurst(Task& t) {
         const double t = k.t1344;
         k.pos[0] = static_cast<float>((static_cast<double>(k.tx) - k.start[0]) * t + k.start[0]);
         const int64_t a = Ftol(t * F32(exe, 0x004E20A0)) & 0xFFFF;
-        const double s = std::sin(static_cast<double>(a) * F64(exe, 0x004DA510));
+        const double s = game::dm::sin(static_cast<double>(a) * F64(exe, 0x004DA510));
         k.pos[1] = static_cast<float>((s + -static_cast<double>(k.start[1]) * t) + k.start[1]);
         const double z = (static_cast<double>(k.tz) - k.start[2]) * t + k.start[2];
         k.pos[2] = static_cast<float>(z);
@@ -285,7 +286,7 @@ void TaskBurst(Task& t) {
             if (r < F32(exe, 0x004DA49C)) r *= F32(exe, 0x004DA5B8);
             r *= F32(exe, 0x004E2058);
             const int64_t b = Ftol(r) & 0xFFFF;
-            const double sb = std::sin(static_cast<double>(b) * F64(exe, 0x004DA510)) * F32(exe, 0x004DB3D4);
+            const double sb = game::dm::sin(static_cast<double>(b) * F64(exe, 0x004DA510)) * F32(exe, 0x004DB3D4);
             k.rot[0] = -static_cast<int>(Ftol(sb) & 0xFFFF);
             k.t1344 = static_cast<float>(static_cast<double>(k.step1348) + k.t1344);
             const double st = static_cast<double>(k.step1348) * F32(exe, 0x004E2094);

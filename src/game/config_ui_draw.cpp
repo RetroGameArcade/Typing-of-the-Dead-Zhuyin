@@ -1,4 +1,5 @@
 #include "game/config_ui_draw.h"
+#include "game/dmath.h"
 #include "game/config_ui_text.h"
 #include <algorithm>
 #include <cctype>
@@ -33,10 +34,10 @@ void TextCentered(World::Impl& w, float cx, float baseline, std::string_view tex
 
 void DrumLabel(World::Impl& w, std::string_view text, float angle, float scale, float light) {
     const auto* atlas = TypingUiAtlas();
-    const float facing = std::cos(angle);
+    const float facing = game::dm::cos(angle);
     if (!atlas || facing <= 0.05f) return;   // on the back of the drum
     const float size = 19.f * scale, vs = facing;
-    const float centreY = 391.f + 43.f * scale * std::sin(angle);
+    const float centreY = 391.f + 43.f * scale * game::dm::sin(angle);
     const float s = size / float(atlas->fontSize);
     float width = 0;
     std::vector<std::pair<int, char32_t>> glyphs;

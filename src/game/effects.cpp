@@ -1,4 +1,5 @@
 #include "effects.h"
+#include "game/dmath.h"
 #include <cmath>
 
 #include "camera.h"  // LookAngles (Cam_DirToAngles 0x004016B0)
@@ -101,7 +102,7 @@ bool Sky::Update(const std::vector<SkyEntry>& table, int type, int mode, const C
     // which matters for the leftover yaws of Sky_Create (up to ~1e9 units: a float step every 6..7 frames)
     auto rotY = [](int a) {
         const float r = static_cast<float>(static_cast<double>(a) * (6.283185307179586 / 65536.0));
-        const float c = static_cast<float>(std::cos(static_cast<double>(r))), s = static_cast<float>(std::sin(static_cast<double>(r)));
+        const float c = static_cast<float>(game::dm::cos(static_cast<double>(r))), s = static_cast<float>(game::dm::sin(static_cast<double>(r)));
         Mat4 m = Mat4::Identity();
         m.m[0] = c; m.m[2] = -s; m.m[8] = s; m.m[10] = c;
         return m;

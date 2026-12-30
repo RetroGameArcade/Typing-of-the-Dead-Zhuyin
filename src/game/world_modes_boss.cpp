@@ -3,6 +3,7 @@
 // stage end. Phase 3: reads Tod_e.exe tables and uses Tod sprite / model / texture ids directly.
 
 #include <algorithm>
+#include "game/dmath.h"
 #include <cmath>
 #include <cstring>
 
@@ -201,7 +202,7 @@ void BossSelectDraw(World::Impl& w, BossSelect& b) {
     {  // the cursor star pulses (x87 sin of 0x00A0D228 % 60)
         // the FPU runs at 24-bit precision (Direct3D): every x87 step rounds to a float
         const float arg = static_cast<float>(static_cast<double>(static_cast<int>(w.seedCounter % 0x3C) * 0x444) * F64(exe, kStarFreq));
-        const float s = static_cast<float>(std::sin(static_cast<double>(arg)));
+        const float s = static_cast<float>(game::dm::sin(static_cast<double>(arg)));
         const float sc = static_cast<float>(s * F32(exe, kStarAmp)) + static_cast<float>(F64(exe, kStarBase));
         const size_t n = w.hudSprites.size();
         TodSpriteScaled(w, 0xEA8, 322.0f, 194.0f, Bits(0x42006666), sc, sc, 0x200A);

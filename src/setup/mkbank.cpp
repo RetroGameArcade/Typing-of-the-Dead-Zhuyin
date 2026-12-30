@@ -41,6 +41,8 @@ constexpr uint32_t CIVILIAN_NAMESPACE = 0x02000000;
 constexpr int TITLE_FILE = 428;
 constexpr uint32_t SOURCE_COMMON = 0x0CEB5800, SOURCE_STAGE = 0x0CEB5A00;
 constexpr uint32_t VERSION = 6, WORDMARK_FILE = 0x10301, FONT_FILE = 0x10300, FONT_TEXTURE = 0x70000000;
+// The Network screen (menu scene 0x12): 27 sprite records {dest x0 y0 x1 y1, source x0 y0 x1 y1, surface} of 36 bytes at 0x5B37D0 cut from scr_etc000..003.
+constexpr uint32_t NETWORK_SPRITES = 0x5B37D0, NETWORK_COUNT = 27, NETWORK_FILE = 0x10302, NETWORK_TEXTURE = 0x70000010;
 
 struct StageRow { uint32_t mode; const char* file; uint32_t vm; };
 constexpr StageRow STAGES[] = {{0, "st1evtbl.bin", 0}, {1, "st2evtbl.bin", 1}, {2, "st3evtbl.bin", 2}, {3, "st4evtbl.bin", 3},
@@ -361,6 +363,63 @@ void PrepareWordmark(const Executable& exe, const fs::path& root, Resource& reso
     sprite = {WORDMARK_FILE, 0x70000001};
 }
 
+// ---- prepare_network_screen: the English NETWORK CONNECTION screen (scr_etc000..003, 8-bit BMPs the original loads with DirectDraw) ----
+struct Bmp8 { int width = 0, height = 0; std::vector<uint16_t> argb1555; };   // rows top-down
+
+Bmp8 ReadBmp8(const fs::path& path) {
+    const Bytes b = ReadFile(path);
+    if (b.size() < 54 || b[0] != 'B' || b[1] != 'M') Fail("not a bitmap: " + path.string());
+    const uint32_t bits = Le32(b, 10), dib = Le32(b, 14);
+    const int32_t width = int32_t(Le32(b, 18)), height = int32_t(Le32(b, 22));
+    if (dib < 40 || Le16(b, 28) != 8 || Le32(b, 30) != 0 || width <= 0 || height <= 0 || width > 1024 || height > 1024) Fail("unexpected bitmap format: " + path.string());
+    uint32_t colors = Le32(b, 46);
+    if (colors == 0 || colors > 256) colors = 256;
+    const size_t palette = 14 + size_t(dib), stride = (size_t(width) + 3) & ~size_t(3);
+    if (palette + size_t(colors) * 4 > b.size() || size_t(bits) + stride * size_t(height) > b.size()) Fail("truncated bitmap: " + path.string());
+    Bmp8 out;
+    out.width = width; out.height = height;
+    out.argb1555.assign(size_t(width) * size_t(height), 0);
+    for (int y = 0; y < height; ++y)      // the file stores the bottom row first
+        for (int x = 0; x < width; ++x) {
+            const uint8_t index = b[bits + size_t(y) * stride + size_t(x)];
+            const size_t p = palette + size_t(index) * 4;
+            if (index >= colors) Fail("bitmap index outside its palette: " + path.string());
+            const uint16_t blue = b[p] >> 3, green = b[p + 1] >> 3, red = b[p + 2] >> 3;
+            out.argb1555[size_t(height - 1 - y) * size_t(width) + size_t(x)] = uint16_t(0x8000 | red << 10 | green << 5 | blue);
+        }
+    return out;
+}
+
+// One texture per sprite of the table (sprite n = bank sprite 0xFD5 + n), ARGB1555 rectangles with the bottom row first, opaque
+// as the original's plain Blt. A rectangle that leaves its bitmap (sprite 12, never drawn) is clipped.
+void PrepareNetworkScreen(const Executable& exe, const fs::path& root, Resource& resource, std::vector<std::pair<uint32_t, uint32_t>>& sprites) {
+    Bmp8 surfaces[4];
+    for (int i = 0; i < 4; ++i) surfaces[i] = ReadBmp8(root / "tex" / ("scr_etc00" + std::to_string(i) + ".bin"));
+    static const int kSize[4][2] = {{512, 512}, {512, 512}, {512, 480}, {536, 112}};
+    for (int i = 0; i < 4; ++i)
+        if (surfaces[i].width != kSize[i][0] || surfaces[i].height != kSize[i][1]) Fail("unexpected English network screen bitmap size");
+    Bytes data, textures, palettes;
+    for (uint32_t n = 0; n < NETWORK_COUNT; ++n) {
+        int32_t r[9];
+        for (int k = 0; k < 9; ++k) r[k] = int32_t(exe.U32(NETWORK_SPRITES + n * 36 + uint32_t(k) * 4));
+        if (r[8] < 0 || r[8] > 3) Fail("network sprite surface out of range");
+        const Bmp8& s = surfaces[r[8]];
+        const int x0 = r[4], y0 = r[5], x1 = std::min(r[6], s.width), y1 = std::min(r[7], s.height);
+        if (x0 < 0 || y0 < 0 || x1 <= x0 || y1 <= y0) Fail("network sprite source outside its bitmap");
+        const int w = x1 - x0, h = y1 - y0;
+        const Bytes descriptor = Descriptor(int16_t(w), int16_t(h), 0x900, uint32_t(data.size()), NETWORK_TEXTURE + n);
+        textures.insert(textures.end(), descriptor.begin(), descriptor.end());
+        palettes.push_back(0);
+        for (int j = 0; j < h; ++j)       // stored bottom row first
+            for (int x = 0; x < w; ++x) {
+                const uint16_t v = s.argb1555[size_t(y0 + h - 1 - j) * size_t(s.width) + size_t(x0 + x)];
+                data.push_back(uint8_t(v)); data.push_back(uint8_t(v >> 8));
+            }
+        sprites.push_back({NETWORK_FILE, NETWORK_TEXTURE + n});
+    }
+    resource = Resource{1, NETWORK_FILE, "typing_network.bin", LiteralPrs(data), {}, textures, palettes, {}};
+}
+
 // ---- prepare_audio ----
 struct AudioEntry { uint32_t sound, flags; std::string path; };
 
@@ -551,6 +610,10 @@ bool MakeBank(const fs::path& root, const fs::path& outPath, std::string* error,
         PrepareWordmark(exe, root, wordmark, wordmarkSprite);
         resources.push_back(std::move(wordmark));
         sprites.push_back(wordmarkSprite);
+        say("network screen");
+        Resource network;
+        PrepareNetworkScreen(exe, root, network, sprites);   // sprites 0xFD5 + n
+        resources.push_back(std::move(network));
 
         std::vector<Bytes> palettes;
         for (uint32_t address = PALETTES; exe.I16(address + 2) == 16 && exe.U32(address + 8) > 0; address += 12)

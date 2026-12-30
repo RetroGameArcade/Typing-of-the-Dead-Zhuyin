@@ -7,6 +7,7 @@
 // end-condition flags) and runs until the next op > 0x2B (0x2C: the next block, 0x2D: end).
 
 #include <algorithm>
+#include "game/dmath.h"
 #include <cmath>
 #include <cstring>
 
@@ -466,9 +467,9 @@ bool World::Impl::CivRunScript(CivTask& c, uint32_t addr) {
             k.path = 1;
             const double r = static_cast<double>(static_cast<int32_t>(A(1))) * mx::kToRad;
             const double d = F32(exe, 0x004DA898);
-            k.target[0] = static_cast<float>(c.pos[0] - std::sin(r) * d);
+            k.target[0] = static_cast<float>(c.pos[0] - game::dm::sin(r) * d);
             k.target[1] = c.pos[1];
-            k.target[2] = static_cast<float>(c.pos[2] - std::cos(r) * d);
+            k.target[2] = static_cast<float>(c.pos[2] - game::dm::cos(r) * d);
             break;
         }
         case 8: c.rot[1] = static_cast<int32_t>(A(1)); break;
@@ -668,9 +669,9 @@ uint32_t World::Impl::CivDryRun(CivTask& c, uint32_t addr) {
             k.path = 1;
             const double r = static_cast<double>(static_cast<int32_t>(A(1))) * mx::kToRad;
             const double d = F32(exe, 0x004DA898);
-            k.target[0] = static_cast<float>(c.pos[0] - std::sin(r) * d);
+            k.target[0] = static_cast<float>(c.pos[0] - game::dm::sin(r) * d);
             k.target[1] = c.pos[1];
-            k.target[2] = static_cast<float>(c.pos[2] - std::cos(r) * d);
+            k.target[2] = static_cast<float>(c.pos[2] - game::dm::cos(r) * d);
             break;
         }
         case 9: k.delay = static_cast<int16_t>(A(1)); break;
@@ -741,7 +742,7 @@ void World::Impl::CivPlayerTarget(const CivTask& c, float out[3], bool fromTop) 
         Note("civilian on a vehicle without the vehicle: target in world space");
     }}
 
-// identity; RotY(-ry); RotZ(-rz); RotX(-rx); v -> atan2(x, z) of the result
+// identity; RotY(-ry); RotZ(-rz); RotX(-rx); v -> game::dm::atan2(x, z) of the result
 int World::Impl::CivLocalAngle(const EnemyTask& e, const float v[3]) {
     Mat4 m = Mat4::Identity();
     mx::RotY(m, -e.rot[1]);
@@ -749,7 +750,7 @@ int World::Impl::CivLocalAngle(const EnemyTask& e, const float v[3]) {
     mx::RotX(m, -e.rot[0]);
     float l[3];
     mx::Transform(m, v, l);
-    return TruncToAngle(std::atan2(static_cast<double>(l[0]), static_cast<double>(l[2])));
+    return TruncToAngle(game::dm::atan2(static_cast<double>(l[0]), static_cast<double>(l[2])));
 }
 
 // 0x0048B1E0: end condition of the current block; on success the following blocks whose conditions already hold
@@ -909,7 +910,7 @@ void World::Impl::CivSetMotion(CivTask& c, uint32_t entryFlags, int start) {
         mx::RotX(a, n1.cur[0]);
         mx::Transform(a, z1, ov);
         auto ang = [](float x, float z) {
-            const float v = static_cast<float>(std::atan2(static_cast<double>(x), static_cast<double>(z)) * mx::kToAngle);
+            const float v = static_cast<float>(game::dm::atan2(static_cast<double>(x), static_cast<double>(z)) * mx::kToAngle);
             return static_cast<int>(static_cast<int16_t>(static_cast<int>(v)));
         };
         d = ang(ov[0], ov[2]) - ang(nv[0], nv[2]);
@@ -1168,7 +1169,7 @@ bool World::Impl::CivHeadLook(CivTask& c) {
         mx::RotX(q, -ax);
         mx::RotY(q, -ay);
         mx::TransformDir(q, v, w);
-        az = static_cast<int16_t>(static_cast<int>(static_cast<float>(std::atan2(static_cast<double>(w[1]), static_cast<double>(w[0])) * mx::kToAngle)));
+        az = static_cast<int16_t>(static_cast<int>(static_cast<float>(game::dm::atan2(static_cast<double>(w[1]), static_cast<double>(w[0])) * mx::kToAngle)));
     }
     int tp = ax, ty = ay;
     if (k.lookMode != 6) {

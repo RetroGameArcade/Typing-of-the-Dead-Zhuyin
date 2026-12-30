@@ -5,6 +5,7 @@
 // are pushed down by the stage-2 boss's foot points 0x009A3500. the old modes note (removed) section 9.
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 
 #include "game/mstack.h"
@@ -58,14 +59,14 @@ float Rad(int a) { return static_cast<float>(static_cast<double>(a) * mx::kToRad
 // 0x00442110: a plane wave along its yaw (the larger of the direction's components picks the coordinate)
 float PlaneWave(const World::Impl& w, const Wave& o, const float p[3]) {
     const float a = Rad(o.rot[1]);
-    const double c = std::cos(static_cast<double>(a));
+    const double c = game::dm::cos(static_cast<double>(a));
     double t = c;
     if (c < 0.0) t = static_cast<float>(c * F32(w.exe, 0x004DA5B8));
     float d;
     if (F32(w.exe, 0x004DA508) < t) d = static_cast<float>(c) * p[2];
-    else d = static_cast<float>(std::sin(static_cast<double>(a)) * p[0]);
+    else d = static_cast<float>(game::dm::sin(static_cast<double>(a)) * p[0]);
     const float v = ((d + o.pos[0]) * F32(w.exe, 0x004DA518)) / o.len;
-    return static_cast<float>(std::cos(static_cast<double>(Rad(static_cast<int>(v)))) * o.amp);  // __ftol
+    return static_cast<float>(game::dm::cos(static_cast<double>(Rad(static_cast<int>(v)))) * o.amp);  // __ftol
 }
 
 // 0x00442210: a ring wave around its centre, fading out with the distance
@@ -75,7 +76,7 @@ float RingWave(const World::Impl& w, const Wave& o, const float p[3]) {
     float f = 1.0f - d * F32(w.exe, 0x004DA500);
     if (f < 0.0f) f = 0.0f;
     const float v = (d * F32(w.exe, 0x004DA518)) / o.len;
-    const float c = static_cast<float>(std::cos(static_cast<double>(Rad(static_cast<int>(v)))) * o.amp);
+    const float c = static_cast<float>(game::dm::cos(static_cast<double>(Rad(static_cast<int>(v)))) * o.amp);
     return c * f;
 }
 
@@ -101,8 +102,8 @@ void TaskWave(Task& t) {
         o.pos[0] = o.speed + o.pos[0];
     } else {
         const double a = Rad(o.rot[1]);
-        o.pos[0] = static_cast<float>(std::sin(a) * o.speed) + o.pos[0];
-        o.pos[2] = static_cast<float>(std::cos(a) * o.speed) + o.pos[2];
+        o.pos[0] = static_cast<float>(game::dm::sin(a) * o.speed) + o.pos[0];
+        o.pos[2] = static_cast<float>(game::dm::cos(a) * o.speed) + o.pos[2];
     }
 }
 
@@ -184,7 +185,7 @@ void TaskRaft(Task& t) {
     float ln[3];
     mx::Transform(m, n, ln);
     auto atan2Angle = [](float s, float c) {  // fpatan(s, c) * 65536 / 2pi, __ftol, as a short
-        return static_cast<int>(static_cast<int16_t>(static_cast<int>(std::atan2(static_cast<double>(s), static_cast<double>(c)) * mx::kToAngle)));
+        return static_cast<int>(static_cast<int16_t>(static_cast<int>(game::dm::atan2(static_cast<double>(s), static_cast<double>(c)) * mx::kToAngle)));
     };
     int tilt = atan2Angle(std::sqrt(ln[2] * ln[2] + ln[0] * ln[0]), ln[1]);
     if (tilt != 0) {
@@ -261,7 +262,7 @@ void TaskRaft(Task& t) {
         b.sink = (acc - b.sink) * F32(exe, 0x004DA55C) + b.sink;
     } else {
         b.phase += 0x400;
-        const double cph = std::cos(static_cast<double>(Rad(b.phase)));
+        const double cph = game::dm::cos(static_cast<double>(Rad(b.phase)));
         if (cph == 0.0) {
             b.tiltFrom = (b.tiltFrom * 2) / 3;
             b.sinkFrom = b.sinkFrom * F32(exe, 0x004E2174);

@@ -4,6 +4,7 @@
 // CONFIRMED = code read + frame-exact against build\scene_capture_norescue_st1.txt; CODE = read and ported, not exercised.
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -39,7 +40,7 @@ double AngleRad(int a) { return static_cast<double>(static_cast<float>(static_ca
 
 // fpatan(y, x) * qword k (rounded to float by the 24-bit precision), __ftol, movsx (16 bits)
 int AtanAngle(double y, double x, double k) {
-    return static_cast<int16_t>(static_cast<int>(static_cast<float>(std::atan2(y, x) * k)));
+    return static_cast<int16_t>(static_cast<int>(static_cast<float>(game::dm::atan2(y, x) * k)));
 }
 
 // Prop_ScoreShot 0x004650F0(flags, score): the shooter (rand when both gun bits), +10 when score, a hit
@@ -69,7 +70,7 @@ struct Actor11Ctl {
     int16_t throat = 0;       // +0x08 throat frame (node 2 model 0xBCB + it)
     int16_t throatCount = 0;  // +0x0A
     uint32_t cmd = 0;         // +0x0C next command (event memory, s16 list ending with -1)
-    int16_t edge = 0;         // +0x10 screen-edge angle (P s16 4, or -0x200 + atan(320 / focal))
+    int16_t edge = 0;         // +0x10 screen-edge angle (P s16 4, or -0x200 + game::dm::atan(320 / focal))
     float dist = 0;           // +0x14 distance to the players' point (x / z)
     int32_t a18 = 0, a1C = 0, a20 = 0;  // +0x18 / +0x1C / +0x20 (camera / tick / motion, turn, timers)
     float p28[3] = {};        // +0x28 leap target (state 6)
@@ -278,15 +279,15 @@ void Actor11Hop(World::Impl& w, Actor11Task& a) {
             const float dx = a.pos[0] - w.playerPos[0], dz = a.pos[2] - w.playerPos[2];
             auto side = [&](int an) {
                 const double r = AngleRad(an);
-                float v = static_cast<float>(std::cos(r) * dx) - static_cast<float>(std::sin(r) * dz);
+                float v = static_cast<float>(game::dm::cos(r) * dx) - static_cast<float>(game::dm::sin(r) * dz);
                 if (v < 0.0f) v = v * -1.0f;
                 return v;
             };
             const float d1 = side(a1), d2 = side(a2);
             const float kk = 0.03846154f;
-            const double hf = std::atan2(320.0, static_cast<double>(w.focal));
+            const double hf = game::dm::atan2(320.0, static_cast<double>(w.focal));
             if (d1 < 26.0f) {  // 0x0055E1F4; 0x004AD0B0 = _CIacos
-                const int t1 = static_cast<int>(static_cast<float>(std::acos(static_cast<double>(d1 * kk)) * KN));
+                const int t1 = static_cast<int>(static_cast<float>(game::dm::acos(static_cast<double>(d1 * kk)) * KN));
                 const int t2 = static_cast<int>(static_cast<float>(hf * K));
                 const int v = static_cast<int16_t>(t2 - t1 - a.rot[1] + cy + 0x4000);
                 if (esi < v) {
@@ -295,7 +296,7 @@ void Actor11Hop(World::Impl& w, Actor11Task& a) {
                 }
             }
             if (d2 < 26.0f) {
-                const int t1 = static_cast<int>(static_cast<float>(std::acos(static_cast<double>(d2 * kk)) * K));
+                const int t1 = static_cast<int>(static_cast<float>(game::dm::acos(static_cast<double>(d2 * kk)) * K));
                 const int t2 = static_cast<int>(static_cast<float>(hf * KN));
                 const int v = static_cast<int16_t>(t2 - t1 - a.rot[1] + cy - 0x4000);
                 if (v < esi + edi) {
@@ -339,7 +340,7 @@ void Actor11Hop(World::Impl& w, Actor11Task& a) {
     case 2: {
         if (a.anim.tick[0] != 0x12) return;
         const double r = AngleRad(a.rot[1] + c.a18);
-        const float s = static_cast<float>(std::sin(r)), co = static_cast<float>(std::cos(r));
+        const float s = static_cast<float>(game::dm::sin(r)), co = static_cast<float>(game::dm::cos(r));
         float sp = -1.0f;  // 0x004C4C64
         if (c.state == 2) {
             const float z = (a.pos[2] - co * 26.0f) - w.playerPos[2];
@@ -420,8 +421,8 @@ void Actor11Leap(World::Impl& w, Actor11Task& a) {
         c.a18 = AtanAngle(o[0], o[2], 10430.378350470453);
         {
             const double r = AngleRad(a.rot[1] + c.a18);
-            c.p28[0] = static_cast<float>(std::sin(r) * 3.0) + c.p28[0];
-            c.p28[2] = static_cast<float>(std::cos(r) * 3.0) + c.p28[2];
+            c.p28[0] = static_cast<float>(game::dm::sin(r) * 3.0) + c.p28[0];
+            c.p28[2] = static_cast<float>(game::dm::cos(r) * 3.0) + c.p28[2];
         }
         if (0x1000 < c.a18) {
             if (a.anim.motion[0] != 0x166) Blend(w, a, 0x166);
@@ -864,7 +865,7 @@ void TaskKomono11(Task& t) {
         k.flags34 |= 0x40000000;
     }
     const double toRad = 9.587379924285257e-05;  // double 0x004C4370
-    auto sinA = [&](int a) { return std::sin(static_cast<double>(static_cast<float>(static_cast<double>(a) * toRad))); };
+    auto sinA = [&](int a) { return game::dm::sin(static_cast<double>(static_cast<float>(static_cast<double>(a) * toRad))); };
     if (!(k.flags34 & 0x40000000)) {
         k.yaw += 0x400;
         k.ax += 0x1000;
@@ -878,7 +879,7 @@ void TaskKomono11(Task& t) {
         if (k.pos[1] < w.ground) k.pos[1] = w.ground;
     }
     const double a = static_cast<double>(static_cast<float>(static_cast<double>(k.yaw) * toRad));
-    const double c = std::cos(a), s2 = sinA(k.ax), s = std::sin(a);
+    const double c = game::dm::cos(a), s2 = sinA(k.ax), s = game::dm::sin(a);
     Mat4 m = Mat4::Identity();
     mx::Translate(m, static_cast<float>(static_cast<double>(static_cast<float>(s * k.amp[0])) + k.pos[0]),
                   static_cast<float>(static_cast<double>(static_cast<float>(s2 * k.amp[1])) + k.pos[1]),
@@ -974,7 +975,7 @@ void TaskKomono29(Task& t) {
 }
 
 // Komono kinds 42 (ctor 0x004639D0 -> 0x0046CE80: model 0x1823 with the view matrix) and 47 (ctor 0x00463AE0 ->
-// 0x0046DD40: model 0x1384 at the record, x 0xC000, scale 0.4, translucent sin(+0x44) * 0.2 + 0.8), both gone in area 2
+// 0x0046DD40: model 0x1384 at the record, x 0xC000, scale 0.4, translucent game::dm::sin(+0x44) * 0.2 + 0.8), both gone in area 2
 // (stage 2 scene 35); kind 47 also with event flag 0x11
 struct Komono47Task : WTask {
     float pos[3] = {};  // +0x34
@@ -997,7 +998,7 @@ void TaskKomono47(Task& t) {
     mx::RotX(m, 0xC000);
     const float s = Bits(0x3ECCCCCD);
     mx::Scale(m, s, s, s);
-    const double sn = std::sin(static_cast<double>(static_cast<float>(static_cast<double>(k.phase) * 9.587379924285257e-05)));
+    const double sn = game::dm::sin(static_cast<double>(static_cast<float>(static_cast<double>(k.phase) * 9.587379924285257e-05)));
     const float a = static_cast<float>(static_cast<double>(static_cast<float>(sn * 0.2f)) + 0.8f);
     w.Draw(0x13D2, m, 8, a);  // 0x004185A0
 }
@@ -1341,10 +1342,10 @@ void TaskKomono16(Task& t) {
             w.Sound(0x1616A9);
             k.model = 0xA87;
             const double a = static_cast<double>(camYaw + 0x8000) * mx::kToRad;
-            k.vel[0] = static_cast<float>(std::sin(a) * 0.1);  // double 0.1
+            k.vel[0] = static_cast<float>(game::dm::sin(a) * 0.1);  // double 0.1
             k.vel[1] = static_cast<float>(w.Rand(0x004687A1) & 3) * 0.1f + 0.5f;
             memcpy(k.start, k.pos, 12);
-            k.vel[2] = static_cast<float>(std::cos(a) * 0.1);
+            k.vel[2] = static_cast<float>(game::dm::cos(a) * 0.1);
             k.spinX = SwaySpin(w, 0x0046882E, 0x0046884C);
             k.spinZ = SwaySpin(w, 0x00468861, 0x004688E7);
         } else if (k.hp == 2) {
@@ -1383,7 +1384,7 @@ void TaskKomono16(Task& t) {
     if (k.hp == 0) {  // floating
         const int old = k.phase;
         k.phase = old + k.phaseStep;
-        k.pos[1] = static_cast<float>(std::sin(static_cast<double>(old) * mx::kToRad) * k.amp + k.baseY);
+        k.pos[1] = static_cast<float>(game::dm::sin(static_cast<double>(old) * mx::kToRad) * k.amp + k.baseY);
         if (k.phase % 0x10000 == 0) k.amp = k.amp * 0.35f;
         k.spinX = k.spinX - (k.spinX + k.rot[0]) / 0x30;
         k.spinZ = k.spinZ - (k.rot[2] + k.spinZ) / 0x30;
@@ -1665,9 +1666,9 @@ void SpawnBarrelPiecesFrom(World::Impl& w, int idx, int group, int skel, const M
         k->ang[i][2] = static_cast<int16_t>(az);
         const double r = AngleRad(i * 0x1000);
         const float f1 = static_cast<float>(w.Rand(0x004652C6) % 0x15) * k5464 + k4cc8;
-        k->vel[i][0] = static_cast<float>(std::sin(r) * f1);
+        k->vel[i][0] = static_cast<float>(game::dm::sin(r) * f1);
         const float f2 = static_cast<float>(w.Rand(0x004652F9) % 0x15) * k5464 + k4cc8;
-        k->vel[i][2] = static_cast<float>(std::cos(r) * f2);
+        k->vel[i][2] = static_cast<float>(game::dm::cos(r) * f2);
         k->vel[i][1] = 1.0f;
         k->spinX[i] = w.Rand(0x00465336) % 0x801 - 0x400;
         k->spinY[i] = w.Rand(0x0046534C) % 0x801 - 0x400;
@@ -1821,19 +1822,19 @@ void TaskBarrel(Task& t) {
                         k.goal = -0x4000;
                         const int r1 = w.Rand(0x00464EC7);
                         yaw = k.rot[1] + 0x8000;
-                        k.vel[0] = static_cast<float>(std::sin(AngleRad(yaw)) *
+                        k.vel[0] = static_cast<float>(game::dm::sin(AngleRad(yaw)) *
                                                       (static_cast<float>(r1 % 0xB) * c5464 + c4cc8));
                         const int r2 = w.Rand(0x00464F10);
-                        k.vel[2] = static_cast<float>(std::cos(AngleRad(yaw)) *
+                        k.vel[2] = static_cast<float>(game::dm::cos(AngleRad(yaw)) *
                                                       (static_cast<float>(r2 % 0xB) * c5464 + c4cc8));
                     } else {
                         k.goal = 0x4000;
                         const int r1 = w.Rand(0x00464E5A);
                         yaw = k.rot[1];
-                        k.vel[0] = static_cast<float>(std::sin(AngleRad(yaw)) *
+                        k.vel[0] = static_cast<float>(game::dm::sin(AngleRad(yaw)) *
                                                       (static_cast<float>(r1 % 0xB) * c5464 + c4cc8));
                         const int r2 = w.Rand(0x00464E95);
-                        k.vel[2] = static_cast<float>(std::cos(AngleRad(yaw)) *
+                        k.vel[2] = static_cast<float>(game::dm::cos(AngleRad(yaw)) *
                                                       (static_cast<float>(r2 % 0xB) * c5464 + c4cc8));
                     }
                 }

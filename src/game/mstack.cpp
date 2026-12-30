@@ -1,4 +1,5 @@
 #include "mstack.h"
+#include "game/dmath.h"
 
 #include "shoot_camera.h"  // game::DirToAngles (Cam_DirToAngles 0x004016B0)
 
@@ -141,12 +142,12 @@ void BlendRotation(Mat4& top, const Mat4& a, const Mat4& b, float f) {
     // 24-bit precision control: products, sums, fsqrt and the fmul by the qword constant round to float; fpatan's
     // result does not (it is only rounded by the following fmul)
     const float len = std::sqrt(v[2] * v[2] + v[0] * v[0]);
-    const int theta = AngleToShort(static_cast<float>(std::atan2(static_cast<double>(len), static_cast<double>(v[1])) * kToAngle));
+    const int theta = AngleToShort(static_cast<float>(game::dm::atan2(static_cast<double>(len), static_cast<double>(v[1])) * kToAngle));
     if (theta == 0) {
         float w[3];
         Transform(rel, xAxis, w);
         top = a;  // 0x004A9230(A): the whole matrix
-        const int phi = AngleToShort(static_cast<float>(std::atan2(-static_cast<double>(w[2]), static_cast<double>(w[0])) * kToAngle));
+        const int phi = AngleToShort(static_cast<float>(game::dm::atan2(-static_cast<double>(w[2]), static_cast<double>(w[0])) * kToAngle));
         RotY(top, static_cast<int>(static_cast<float>(phi) * f));  // fild; fmul dword (rounded to float); __ftol
         return;
     }
@@ -166,21 +167,21 @@ void BlendRotation(Mat4& top, const Mat4& a, const Mat4& b, float f) {
     Transform(t, xAxis, w);
     top = Rotation3(a);
     RotAxis(top, axis, static_cast<int>(static_cast<float>(theta) * f));
-    const int phi = AngleToShort(static_cast<float>(std::atan2(-static_cast<double>(w[2]), static_cast<double>(w[0])) * kToAngle));
+    const int phi = AngleToShort(static_cast<float>(game::dm::atan2(-static_cast<double>(w[2]), static_cast<double>(w[0])) * kToAngle));
     RotY(top, static_cast<int>(static_cast<float>(phi) * f));
 }
 
-// 0x00401790: angles of a direction (x, y, z): *a2 = atan2(y, x), *a1 = -atan2(z, d)
+// 0x00401790: angles of a direction (x, y, z): *a2 = game::dm::atan2(y, x), *a1 = -game::dm::atan2(z, d)
 // (24-bit precision control: the fmul qword results and the fdivr are rounded to float; the final angle of
 // 0x004019E0 below is left in double: rounding it too improved stage 1 / 3 draws but lost a few demo / 2p ones)
 static void DirAngles2(double x, double y, double z, int* a1, int* a2) {
-    const int k = AngleToShort(static_cast<float>(std::atan2(y, x) * kToAngle));
+    const int k = AngleToShort(static_cast<float>(game::dm::atan2(y, x) * kToAngle));
     *a2 = k;
     const double a = static_cast<float>(k * kToRad);
     double d;
-    if (((k + 0x2000) & 0x4000) == 0) d = static_cast<float>(x / std::cos(a));
-    else d = static_cast<float>(y / std::sin(a));
-    *a1 = -AngleToShort(static_cast<float>(std::atan2(z, d) * kToAngle));
+    if (((k + 0x2000) & 0x4000) == 0) d = static_cast<float>(x / game::dm::cos(a));
+    else d = static_cast<float>(y / game::dm::sin(a));
+    *a1 = -AngleToShort(static_cast<float>(game::dm::atan2(z, d) * kToAngle));
 }
 
 // 0x004019E0
@@ -196,7 +197,7 @@ void MatrixToAngles(const Mat4& top, int* ax, int* ay, int* az) {
     float d3[3];
     TransformDir(m, d2, d3);
     // fpatan; fmul qword 0x004C4378 (24-bit precision control: the product is rounded to float); __ftol
-    *ax = AngleToShort(static_cast<float>(std::atan2(static_cast<double>(d3[2]), static_cast<double>(d3[1])) * kToAngle));
+    *ax = AngleToShort(static_cast<float>(game::dm::atan2(static_cast<double>(d3[2]), static_cast<double>(d3[1])) * kToAngle));
 }
 
 // 0x004016B0 with the vector (dx, dy, dz)
@@ -226,7 +227,7 @@ void MatrixToAnglesRef(const Mat4& m, int ref, int* ax, int* ay, int* az) {
     RotZ(q, -*az);
     TransformX87(q, d, e);
     // fpatan; fmul qword 0x004C4378 (24-bit precision control: the product is rounded to float); __ftol
-    *ax = AngleToShort(static_cast<float>(std::atan2(-static_cast<double>(e[2]), static_cast<double>(e[1])) * kToAngle));
+    *ax = AngleToShort(static_cast<float>(game::dm::atan2(-static_cast<double>(e[2]), static_cast<double>(e[1])) * kToAngle));
 }
 
 }  // namespace game::mx

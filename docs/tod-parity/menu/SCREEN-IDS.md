@@ -35,7 +35,7 @@ statically (`objdump -D -b binary -m i386 -M intel --adjust-vma=0x400000`) and c
 | 0x0F | 0x4AFC70 | (not decoded) | |
 | **0x10** | 0x4A16E0 | **Password Entry** | sub-states in password/PASSWORDS.md |
 | **0x11** | 0x4A2020 | **Rankings** | |
-| **0x12** | 0x477260 | **Network** | crashes/exits the game when entered by accident |
+| **0x12** | 0x477260 | **Network** | [NETWORK.md](NETWORK.md); "crashes/exits the game when entered by accident" was only the missing DirectPlay |
 
 Free-looking slots 0x0D and 0x0E are NOT free to reuse for a port feature: the original numbering is only a reference table here.
 
@@ -95,8 +95,9 @@ the sub-screens they open (Mode Select, Chapter Select, opponent select ...) are
 | 9 | kLanguageSettings | none (todi18n) |
 | 10 | kVsCpuSelect | entry type 5 (unlocked only) |
 | 11 | kSoundSettings | none (todi18n) |
+| 12 | kNetwork | mode **0x12** (NETWORK CONNECTION, `world_tod_network.cpp`, [NETWORK.md](NETWORK.md)) |
 
-Network (mode 0x12) has no port screen: "Tutorial and Network do nothing" in the port's menu.
+Network (mode 0x12) opens the port's NETWORK CONNECTION screen (kNetwork); there is no session layer behind it yet, see NETWORK.md.
 
 ## 5. Rules so this cannot happen again
 

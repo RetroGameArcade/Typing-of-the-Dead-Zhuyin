@@ -5,6 +5,7 @@
 // fall into the water). Variant 1: one fish falling (0x00431000). the old routes note (removed).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 
 #include "game/mstack.h"
@@ -110,7 +111,7 @@ void ReleaseSlot(World::Impl& w, FishTask& f) {
 
 int CamYaw(World::Impl& w, const FishTask& f) {  // fpatan(-(cam x - x), -(cam z - z))
     const float* c = w.cam.pos;
-    return TruncToAngle(std::atan2(static_cast<double>(-(c[0] - f.pos[0])), static_cast<double>(-(c[2] - f.pos[2]))));
+    return TruncToAngle(game::dm::atan2(static_cast<double>(-(c[0] - f.pos[0])), static_cast<double>(-(c[2] - f.pos[2]))));
 }
 
 // 0x00430C80: the shot fish (flag 0x1000000: two halves of motions 0xBF / 0xC0 sinking; else the body falling into the
@@ -259,8 +260,8 @@ void TaskFish(Task& t) {
             const double a = Rad(f.circle);
             f.circle -= 0x80;
             const float r = static_cast<float>(f.idx) + 5.0f;
-            f.pos[0] = static_cast<float>(r * std::sin(a)) - 924.0f;
-            f.pos[2] = static_cast<float>(r * std::cos(a)) - 1336.0f;
+            f.pos[0] = static_cast<float>(r * game::dm::sin(a)) - 924.0f;
+            f.pos[2] = static_cast<float>(r * game::dm::cos(a)) - 1336.0f;
         }
         if (static_cast<int>(U8(exe, 0x004DB890 + static_cast<uint32_t>(f.idx))) < ++f.timer) {
             f.timer = 0;
@@ -324,10 +325,10 @@ void TaskFish(Task& t) {
     case 4: {
         f.f1F0 += 0x800;
         const double x = Rad(f.f1F0);
-        const float s = static_cast<float>(std::sin(x) * 0.5) + 1.25f;
+        const float s = static_cast<float>(game::dm::sin(x) * 0.5) + 1.25f;
         const float q = 0.25f;
         f.scl[0] = (s - f.saved[0]) * q + f.saved[0];
-        const float c = static_cast<float>(std::cos(x) * 0.5) + 1.0f;
+        const float c = static_cast<float>(game::dm::cos(x) * 0.5) + 1.0f;
         f.scl[1] = (c - f.saved[1]) * q + f.saved[1];
         f.scl[2] = (s - f.saved[2]) * q + f.saved[2];
         {
@@ -364,14 +365,14 @@ void TaskFish(Task& t) {
         if (0x1F < i) {
             const double yr = Rad(f.rot[1]);
             const float kd = 0.00010657459f;
-            f.pos[0] = static_cast<float>(static_cast<float>(static_cast<float>(tab(i, 1) * std::sin(yr)) * f.dist) * kd) + f.start[0];
+            f.pos[0] = static_cast<float>(static_cast<float>(static_cast<float>(tab(i, 1) * game::dm::sin(yr)) * f.dist) * kd) + f.start[0];
             float h = (w.cam.pos[1] + 4.0f) - f.start[1];
             if (h < 0.0f) h = h * -1.0f;
             f.pos[1] = tab(i, 0) * h * 0.06867991f * F64f(exe, 0x004DB970) + f.start[1];
-            f.pos[2] = static_cast<float>(static_cast<float>(static_cast<float>(tab(i, 1) * std::cos(yr)) * f.dist) * kd) + f.start[2];
+            f.pos[2] = static_cast<float>(static_cast<float>(static_cast<float>(tab(i, 1) * game::dm::cos(yr)) * f.dist) * kd) + f.start[2];
             if (f.cnt < 0x3A) {
                 const int old = f.rot[0];
-                const int a = TruncToAngle(std::atan2(static_cast<double>(tab(i + 1, 0) - tab(i, 0)), static_cast<double>(-(tab(i + 1, 1) - tab(i, 1)))));
+                const int a = TruncToAngle(game::dm::atan2(static_cast<double>(tab(i + 1, 0) - tab(i, 0)), static_cast<double>(-(tab(i + 1, 1) - tab(i, 1)))));
                 const int d = a - old;
                 f.rot[0] = ((d + ((d >> 31) & 3)) >> 2) + old;
             }

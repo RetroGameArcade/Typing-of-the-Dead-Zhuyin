@@ -1,4 +1,5 @@
 #include "game/world_config_menu.h"
+#include "game/dmath.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -101,7 +102,7 @@ int Strip(World::Impl& w, const std::vector<Item>& items, const char* heading, u
     const Item& cur = items[size_t(c.cursor)];
     ui::StripSelectorName(w, cur.title);   // the item's name sits in the gap of the selector's top line, as in the Drill select
     const int tick = w.frame % 60;
-    const float pulse = 1.f + .05f * std::sin(float(tick) * 6.2831853071795864769f / 60.f);
+    const float pulse = 1.f + .05f * game::dm::sin(float(tick) * 6.2831853071795864769f / 60.f);
     w.TodSprite(0xEA8, 322, 194, kOnTop, 0x200A);
     if (!w.hudSprites.empty()) { auto& d = w.hudSprites.back(); d.sx = d.sy = pulse; d.tinted = true; d.tint[0] = d.tint[1] = 1.f; d.tint[2] = .2f; }
     if (tick < 45 && n > 1) {

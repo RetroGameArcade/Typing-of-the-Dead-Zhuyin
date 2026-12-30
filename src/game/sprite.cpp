@@ -1,4 +1,5 @@
 #include "game/sprite.h"
+#include "game/dmath.h"
 
 #include <cmath>
 #include <cstring>
@@ -100,7 +101,7 @@ void SpriteQuad(const SpriteRecord& rec, int texWidth, int texHeight, float zSca
     const double hx = static_cast<double>(texWidth) * rec.sx * 0.5;                    // x87, not rounded
     const float hy = static_cast<float>(static_cast<double>(texHeight) * rec.sy * 0.5);  // stored as float
     const double angle = rec.rot * 9.587379924285257e-05;                               // 2*pi/65536 (0x004C4370)
-    const double c = std::cos(angle), s = std::sin(angle);  // fcos / fsin (extended)
+    const double c = game::dm::cos(angle), s = game::dm::sin(angle);  // fcos / fsin (extended)
     const double cf = static_cast<float>(c);                 // the game rounds cos to float where marked
     int ax = 1, ay = 1;  // anchor: 1 = left / top, 2 = centre, 3 = right / bottom (flags 0 = top-left)
     if (rec.flags & 0xF) {

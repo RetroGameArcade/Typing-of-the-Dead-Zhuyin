@@ -4,6 +4,7 @@
 // and shot effects this reuses. Verification: the old stage4 note (removed).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -28,14 +29,14 @@ double F64(const ExeImage& exe, uint32_t va) {
 }
 
 double SinA(int i) {  // fild; fmul 2pi/65536 (24-bit); fsin
-    return std::sin(static_cast<double>(static_cast<float>(static_cast<double>(i) * mx::kToRad)));
+    return game::dm::sin(static_cast<double>(static_cast<float>(static_cast<double>(i) * mx::kToRad)));
 }
 double CosA(int i) {
-    return std::cos(static_cast<double>(static_cast<float>(static_cast<double>(i) * mx::kToRad)));
+    return game::dm::cos(static_cast<double>(static_cast<float>(static_cast<double>(i) * mx::kToRad)));
 }
 
 int AngleOf(float y, float x) {  // fpatan; fmul -65536/2pi (0x0055CB20, 24-bit); __ftol (low 16 bits used)
-    const float v = static_cast<float>(std::atan2(static_cast<double>(y), static_cast<double>(x)) * -mx::kToAngle);
+    const float v = static_cast<float>(game::dm::atan2(static_cast<double>(y), static_cast<double>(x)) * -mx::kToAngle);
     return static_cast<int>(v) & 0xFFFF;
 }
 

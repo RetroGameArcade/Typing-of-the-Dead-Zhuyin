@@ -409,6 +409,7 @@ void World::Impl::GameStartFrame() {
     c.seedCounter = seedCounter;
     c.firstSerial = ts.NextSerial();
     for (int p = 0; p < 2; ++p) c.playerState[p] = player[p].state;
+    if (cfg.portNetwork) c.playerState[0] = c.playerState[1] = 0;   // a network game starts with both players in (0x476972: both player states 0), not waiting for a start press
     c.carry.valid = false;
     std::string err;
     if (!LoadStageTable(c.eventMode, &err)) Note("game start: " + err);

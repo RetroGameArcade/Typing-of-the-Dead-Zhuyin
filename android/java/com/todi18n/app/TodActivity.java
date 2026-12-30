@@ -149,6 +149,8 @@ public class TodActivity extends SDLActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         lastKeyDevice = event.getDeviceId();
+        // The Windows key is useless to the game and makes the TV firmware bring up the on-screen keyboard: swallow it.
+        if (event.getKeyCode() == KeyEvent.KEYCODE_META_LEFT || event.getKeyCode() == KeyEvent.KEYCODE_META_RIGHT) return true;
         if (event.getScanCode() == KEY_102ND && event.getKeyCode() != KeyEvent.KEYCODE_ZENKAKU_HANKAKU) {
             event = new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(), KeyEvent.KEYCODE_ZENKAKU_HANKAKU,
                                  event.getRepeatCount(), event.getMetaState(), event.getDeviceId(), event.getScanCode(),

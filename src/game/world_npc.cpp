@@ -16,6 +16,7 @@
 //   17: switch task function; 18: end; -1: script done (0x00484D40)
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -77,25 +78,25 @@ static void Actor25Draw(World::Impl& w, Actor25Task& a) {
     if (a.frozen == 0) ++a.anim.counter[0];
 }
 
-// 0x00401AE0: Euler angles from the matrix's y axis (0x00401800: x = atan2(y.z, y.y), z = -atan2(y.x, d)) and the
-// z axis brought back by RotZ(-z) RotX(-x) (y = atan2(z.x, z.z)); x87 atan2 / cos / sin, __ftol to s16
+// 0x00401AE0: Euler angles from the matrix's y axis (0x00401800: x = game::dm::atan2(y.z, y.y), z = -game::dm::atan2(y.x, d)) and the
+// z axis brought back by RotZ(-z) RotX(-x) (y = game::dm::atan2(z.x, z.z)); x87 atan2 / cos / sin, __ftol to s16
 void MatrixToAnglesYAxis(const Mat4& top, int* ax, int* ay, int* az) {
     const double k2pi = 6.283185307179586 / 65536.0;  // double 0x004C4370
     const float yAxis[3] = { 0, 1, 0 }, zAxis[3] = { 0, 0, 1 };
     float d1[3], d2[3], d3[3];
     mx::TransformDir(top, yAxis, d1);
-    const int x = TruncToAngle(std::atan2(static_cast<double>(d1[2]), static_cast<double>(d1[1])));
+    const int x = TruncToAngle(game::dm::atan2(static_cast<double>(d1[2]), static_cast<double>(d1[1])));
     double d;
-    if (((x + 0x2000) & 0x4000) == 0) d = static_cast<double>(static_cast<float>(d1[1] / std::cos(x * k2pi)));
-    else d = static_cast<double>(static_cast<float>(d1[2] / std::sin(x * k2pi)));
+    if (((x + 0x2000) & 0x4000) == 0) d = static_cast<double>(static_cast<float>(d1[1] / game::dm::cos(x * k2pi)));
+    else d = static_cast<double>(static_cast<float>(d1[2] / game::dm::sin(x * k2pi)));
     *ax = x;
-    *az = -TruncToAngle(std::atan2(static_cast<double>(d1[0]), d));
+    *az = -TruncToAngle(game::dm::atan2(static_cast<double>(d1[0]), d));
     mx::TransformDir(top, zAxis, d2);
     Mat4 m = Mat4::Identity();
     mx::RotZ(m, -*az);
     mx::RotX(m, -*ax);
     mx::TransformDir(m, d2, d3);
-    *ay = TruncToAngle(std::atan2(static_cast<double>(d3[0]), static_cast<double>(d3[2])));
+    *ay = TruncToAngle(game::dm::atan2(static_cast<double>(d3[0]), static_cast<double>(d3[2])));
 }
 
 // Command 11 (0x00484B18): position (and, mode 1, angles) from camera path +0x135C at the camera tick 0x009A6110

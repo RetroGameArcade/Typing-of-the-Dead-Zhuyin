@@ -9,6 +9,7 @@
 // (enemy facing at 3410 / 3569, camera at 3585).
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstdint>
 
 #include "anim.h"  // Mat4
@@ -21,8 +22,8 @@ constexpr double kToAngle = 10430.378350470453;     // double 0x004C4378 = 65536
 // fild angle; fmul qword K; fstp float (the angle is quantized to float precision); fcos / fsin.
 inline void SinCos(int a, float* s, float* c) {
     const float ang = static_cast<float>(static_cast<double>(a) * kToRad);
-    *c = static_cast<float>(std::cos(static_cast<double>(ang)));
-    *s = static_cast<float>(std::sin(static_cast<double>(ang)));
+    *c = static_cast<float>(game::dm::cos(static_cast<double>(ang)));
+    *s = static_cast<float>(game::dm::sin(static_cast<double>(ang)));
 }
 
 // 0x004A9E10

@@ -300,7 +300,7 @@ route edge at least once, `--arcade N`, warp 16, 200k frames) visited all reacha
 `--arcade` without a chapter, warp 16, `TOD_AUTOTYPE=1`, `TOD_SKIPLOG=1 TOD_SKIPCOUNT=1 TOD_MODREQ=-1`, `python3 -I tools/skip_survey.py play.log`: 875 distinct skipped models,
 687 of them unload tails or brief load races (under 64 skips); 0 skips for 6242 / 6910. The 70 sustained non-tail models are all known classes: `char_adv04` (HOTD2 actors TOD replaces;
 tasks 433A10, 48FE90, 467E50, 460800, 460750, 49B620), `frog_gold` (task 471FA0) and the `eff_1` fire (verified against the original's Wine file trace). Nothing new is open.
-- **Not covered:** the debug auto-typer (`TOD_AUTOTYPE`, `play.cpp`) types word prompts, quizzes, the Drill and name dialogs, but not the typed credits roll
+- **Not covered:** the debug auto-typer (`TOD_AUTOTYPE`, `play.cpp`) types word prompts, quizzes, the Drill and name dialogs, but (until 2026-12-29) not the typed credits roll
   (`credits_roll.cpp`; its lines arrive through `QueueCreditsRollText`). The run ended normally with the roll untyped, so the typed-line draws and the end card are not in the survey.
 
 ### `frog_gold` in the original's Original mode (2026-12-09)

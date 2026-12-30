@@ -89,7 +89,7 @@ English-PC sprite / model / camera ids of `typing_reference.bank`, which Todus.e
   select (docs/tod-parity/boss). Rankings -> list screen (blue wall back2 tiles 0x8A.., title 0xB60, six rows, EXIT 0xAB9) whose rows open the port's
   leaderboard page (original list pages not ported). Options -> list screen (title 0xEC3, 11 rows; Difficulty / Life / Continue / Word Size edit the port's
   typing options, Display Adjustment / Sound settings open the port's options, Default resets). Password Entry -> the door screen (strips 0x950.., title
-  0x955, 0x958, 0x973), no password accepted yet. Tutorial and Network do nothing. The backdrop of Mode/Chapter Select is **stage 0 scene 1, the library hall** (user's hint; the interior entered
+  0x955, 0x958, 0x973), no password accepted yet. Tutorial does nothing; Network opens the NETWORK CONNECTION screen (NETWORK.md). The backdrop of Mode/Chapter Select is **stage 0 scene 1, the library hall** (user's hint; the interior entered
   in chapter 1): Arcade/Original start that scene with the saved rules (`front.todSelectStart`), a frame is captured once ~60 frames are drawn and replayed
   while the screens are shown (`todFrozenDraws`, world_player.cpp / world_front.cpp), the chooser opens over it (`front.todBackdrop`). The scene's
   letterbox bars still show and the original's static camera angle is not matched. The Text font of the lists is the HOTD2 menu font (the original uses its own Celtic-style sprites).

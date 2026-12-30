@@ -3,6 +3,7 @@
 // CONFIRMED = code read + frame-exact against build\scene_capture_play2scene1.txt; CODE = read, not exercised.
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -617,9 +618,9 @@ void TaskBird24(Task& t) {  // 0x00483F00
         k.angle += k.step;
         // x87 at 24-bit precision: the angle product and every mul / add round to float, fsin / fcos do not
         const double a = static_cast<float>(static_cast<double>(k.angle) * 9.587379924285257e-05);
-        const float x = static_cast<float>(std::sin(a) * k.rx) + k.centre[0];
+        const float x = static_cast<float>(game::dm::sin(a) * k.rx) + k.centre[0];
         k.pos[0] = x;
-        k.pos[2] = static_cast<float>(std::cos(a) * k.rz) + k.centre[2];
+        k.pos[2] = static_cast<float>(game::dm::cos(a) * k.rz) + k.centre[2];
         int pitch = 0;
         mx::DirToAngles(k.prev[0] - x, k.prev[1] - k.pos[1], k.prev[2] - k.pos[2], &pitch, &k.rot[1]);
         memcpy(k.prev, k.pos, 12);

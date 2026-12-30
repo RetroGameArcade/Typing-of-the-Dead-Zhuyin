@@ -1,4 +1,5 @@
 #include "game/tod_tables.h"
+#include "game/dmath.h"
 #include "game/world_typing_drill_result_visuals.h"
 #include "game/world_internal.h"
 #include "game/world_modes.h"
@@ -308,8 +309,8 @@ void Graph(World::Impl& world,const std::vector<int>& fullHistory,int side) {
             world.TypingSprite(0x4AD,previousX,previousY,world.typingDrill.bookUi.alpha,30.21f,0x2009,0x004A2CB0);
             if (world.hudSprites.size()!=before) {
                 auto& line=world.hudSprites.back();
-                line.sx=std::hypot(dx,dy)/8; line.sy=.125f;
-                line.rot=int(-std::atan2(dy,dx)*10430.37835047045);
+                line.sx=game::dm::hypot(dx,dy)/8; line.sy=.125f;
+                line.rot=int(-game::dm::atan2(dy,dx)*10430.37835047045);
                 line.tinted=true;
                 line.tint[0]=.251f; line.tint[1]=.5804f; line.tint[2]=.2118f;
             }

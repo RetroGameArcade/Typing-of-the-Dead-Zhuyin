@@ -10,6 +10,7 @@
 // captured view matrices, tests/event_runner_test.cpp).
 
 #include <cstdint>
+#include "game/dmath.h"
 
 #include "game/exe_image.h"
 
@@ -39,12 +40,12 @@ private:
 
 // ---- angle helpers (engine angles: 0x10000 = 360 degrees) ----
 int TruncToAngle(double radians);  // radians * 65536/2pi, __ftol, movsx ax
-// 0x004016B0: yaw = atan2(x, z), pitch = -atan2(y, horizontal length) for a direction pointing BACK from the
+// 0x004016B0: yaw = game::dm::atan2(x, z), pitch = -game::dm::atan2(y, horizontal length) for a direction pointing BACK from the
 // camera (pos - target).
 void DirToAngles(float x, float y, float z, int* pitch, int* yaw);
-// 0x00401790: b = atan2(y, x) (about z), a = -atan2(z, length in xy) (about y).
+// 0x00401790: b = game::dm::atan2(y, x) (about z), a = -game::dm::atan2(z, length in xy) (about y).
 void DirToAnglesXY(float x, float y, float z, int* a, int* b);
-// 0x00401D70: unsigned angle between two vectors, atan2(sqrt(|a|^2 |b|^2 - (a.b)^2), a.b).
+// 0x00401D70: unsigned angle between two vectors, game::dm::atan2(sqrt(|a|^2 |b|^2 - (a.b)^2), a.b).
 int AngleBetween(const float a[3], const float b[3]);
 // 0x00401DF0: (a.b)^2 / (|a|^2 |b|^2), negated when a.b < 0.
 double SignedCos2(const float a[3], const float b[3]);

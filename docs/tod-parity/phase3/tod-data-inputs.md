@@ -74,10 +74,10 @@ Python twin `tools/typing_bank_io.py`. Input exe = the Update-Fix Tod_e.exe (imp
 | dialogue (5 blobs) | 35 KB | Tod_e `0x5958F8` choices, `0x593FD8` dialogue, `0x595EB0` records, `0x59BC70` (402 x 8) segments, `0x4DBCF8` (128 x i16) glyph map | exe | none |
 | bindings (589 x 4 words) | 9.4 KB | `typing_model_bindings` from skeleton/attachment tables (0x4FE298, 0x4FE590, 0x555E58, 0x5142E8, 0x5709A0, 0x596C80/90, 0x5B3E1C/2C, 0x4E4888, 0x4C7160 ...) | exe | obsolete natively (HOTD2 semantic ids -> prepared ids) |
 
-Two resources are generated, not files: `typing_name_font.bin` (file 0x10300, 512x256 ARGB1555 atlas, 96 glyphs, from `word/font.bin` +
+Three resources are generated, not files (the third, `typing_network.bin`, is described below): `typing_name_font.bin` (file 0x10300, 512x256 ARGB1555 atlas, 96 glyphs, from `word/font.bin` +
 Tod_e `0x592878` (i16 per SJIS code), `0x5AFDD8` (26 punctuation bytes), `0x5AFDF4` (26 SJIS codes), outline offsets dx `0x4F13C4` / dy `0x4F13CC` (8 signed bytes each)) and `typing_wordmark.bin`
 (512x320, derived from `tex/scr_title.bin` descriptors 86..90 of file 428: flood-fills the character's alpha component (19,619 px, bounds 434,1,589,317)
-and three hand rectangles (1,489 px) out of the title; expected bounds 9,17,498,321). Both must be produced at install time or shipped prepared;
+and three hand rectangles (1,489 px) out of the title; expected bounds 9,17,498,321). Both must be produced at install time or shipped prepared; `typing_network.bin` (file 0x10302, see menu/NETWORK.md) is the same kind of resource;
 the wordmark is a modified copy of a TOD texture, so install-time generation from the user's `tex/scr_title.bin` is the clean route.
 
 ### 2.1 Texture palette selection (inside the texture table of each resource)

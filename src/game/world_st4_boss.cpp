@@ -6,6 +6,7 @@
 // Verification: the old stage4b note (removed) (world_test --stage-start 44107 on build\scene_capture_auto_st4.txt).
 
 #include <algorithm>
+#include "game/dmath.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -47,16 +48,16 @@ uint8_t U8(const ExeImage& exe, uint32_t va) {
 // fild i; fmul qword 2pi/65536; fsin / fcos (24-bit precision control)
 float SinA(int i) {
     const float a = static_cast<float>(static_cast<double>(i) * mx::kToRad);
-    return static_cast<float>(std::sin(static_cast<double>(a)));
+    return static_cast<float>(game::dm::sin(static_cast<double>(a)));
 }
 float CosA(int i) {
     const float a = static_cast<float>(static_cast<double>(i) * mx::kToRad);
-    return static_cast<float>(std::cos(static_cast<double>(a)));
+    return static_cast<float>(game::dm::cos(static_cast<double>(a)));
 }
 
 // fpatan(y, x); fmul 65536/2pi; __ftol; s16
 int AngleOf(float y, float x) {
-    const float v = static_cast<float>(std::atan2(static_cast<double>(y), static_cast<double>(x)) * mx::kToAngle);
+    const float v = static_cast<float>(game::dm::atan2(static_cast<double>(y), static_cast<double>(x)) * mx::kToAngle);
     return static_cast<int16_t>(static_cast<int>(v));
 }
 

@@ -2,6 +2,7 @@
 // CONFIRMED = code read + frame-exact against build\scene_capture_play2scene1.txt; CODE = read, not exercised.
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstring>
 
 #include "game/mstack.h"
@@ -317,10 +318,10 @@ void World::Impl::EnemyBeh35(EnemyTask& e) {
             // x87 at 24-bit precision: the angle product and the mul / add round to float; fsin / fcos do not
             const double a = static_cast<float>(static_cast<double>(e.rot[1]) * 9.587379924285257e-05);
             const float d = F32(exe, 0x004DBE44);
-            e.jumpTarget[0] = static_cast<float>(std::sin(a) * d) + e.pos[0];
+            e.jumpTarget[0] = static_cast<float>(game::dm::sin(a) * d) + e.pos[0];
             int mat = 0;
             e.jumpTarget[1] = FloorHeight(e.pos[0], e.pos[1] + F32(exe, 0x004DA898), e.pos[2], &mat);  // 0x00409D40
-            e.jumpTarget[2] = static_cast<float>(std::cos(a) * d) + e.pos[2];
+            e.jumpTarget[2] = static_cast<float>(game::dm::cos(a) * d) + e.pos[2];
             break;
         }
         case 0x1CA: case 0x1CE: e.flags1368 |= 0x10; break;
@@ -558,8 +559,8 @@ void World::Impl::EnemyBeh44(EnemyTask& e) {
             const double angle = static_cast<float>(static_cast<double>(e.rot[1]) * mx::kToRad);
             e.acc[1] = gravity;
             e.vel[1] = 0.5f;
-            e.vel[0] = static_cast<float>(std::sin(angle) * 0.5f);
-            e.vel[2] = static_cast<float>(std::cos(angle) * 0.5f);
+            e.vel[0] = static_cast<float>(game::dm::sin(angle) * 0.5f);
+            e.vel[2] = static_cast<float>(game::dm::cos(angle) * 0.5f);
             e.flags34 |= 0x4000;
             ++e.sub;
         }

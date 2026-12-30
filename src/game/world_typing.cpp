@@ -1,5 +1,6 @@
 // Port-native typing simulation. Target handles are task serials plus damage-window
 // tokens. Completions resolve live actors and validate native damage windows.
+#include "game/credits_roll.h"
 #include "game/config_editor.h"
 #include <algorithm>
 #include <cmath>
@@ -445,11 +446,11 @@ void World::Impl::TypingAttackTimer(int operation) {
 }
 
 void World::Impl::ResetTyping() {
-    typing.setProfilePath(false || 0 || cfg.savePath.empty() ? std::string{} : cfg.savePath+".typing.profile");
+    typing.setProfilePath(false || 0 || cfg.savePath.empty() || cfg.portNetwork ? std::string{} : cfg.savePath+".typing.profile");
     typing.setPasswordUnlocks(uint8_t(TodRewardFlags(*this)));
     typing.reset();
     typing.setOriginalMode(cfg.typingOriginal,OriginalInventory());
-    typing2.setProfilePath(false || 0 || cfg.savePath.empty() ? std::string{} : cfg.savePath+".typing.p2.profile");
+    typing2.setProfilePath(false || 0 || cfg.savePath.empty() || cfg.portNetwork ? std::string{} : cfg.savePath+".typing.p2.profile");
     typing2.setPasswordUnlocks(uint8_t(TodRewardFlags(*this)));
     typing2.reset();
     typing2.setOriginalMode(cfg.typingOriginal,OriginalInventory(),OriginalInventory()?int(typing.originalProgress().unlocks()):-1);
@@ -741,7 +742,9 @@ void World::Impl::TypingPlayerStep() {
         // Completion removes its prompt from the controller. Preserve the
         // authored word width for40A150's glass grid before accepting input.
         const auto priorPrompts=typingReferenceActive?typing.prompts():std::vector<TypingPrompt>{};
-        typing.setForeignSelection(hasPartner && cfg.vsCpuOpponent < 0 ? typing2.selectedSerial() : 0);   // VS CPU: both slots may hold one word
+        // VS CPU and network games: both slots may hold one word, a race: the first to finish scores it and it retires for the other
+        // (coop locks it for whoever started it). Active words never share a first letter, so a first letter has one match.
+        typing.setForeignSelection(hasPartner && cfg.vsCpuOpponent < 0 && !cfg.portNetwork ? typing2.selectedSerial() : 0);
         const auto completed = typing.typeCharacters(text, true);
         if (typing.lastMistypeSerial()) {
             const auto target = typingCachedTargets.find(typing.lastMistypeSerial());
@@ -891,7 +894,11 @@ void World::Impl::TypingContinue(int p) {
 }
 
 bool World::PortTypingActive() const { return impl_->cfg.portTyping && impl_->gameMode == 6; }
-bool World::PortSelectScreenActive() const { return impl_->gameMode == 6 && impl_->subState == 2 && (impl_->flags5900 & 0x18) == 0x18; }
+// The Mode Select (front.todSelect 1, the stage frozen behind it) is a menu: its Escape / Backspace is Back (to the main menu), not a typing key.
+bool World::PortSelectScreenActive() const {
+    return impl_->gameMode == 6 && impl_->subState == 2 &&
+           ((impl_->flags5900 & 0x18) == 0x18 || (impl_->front.todSelect == 1 && impl_->todFrozen));
+}
 bool World::PortTutorialActive() const { return impl_->cfg.portTyping && impl_->cfg.eventMode == 8 && impl_->gameMode == 6; }
 bool World::PortTutorialFreeWords() const { return PortTutorialActive() && impl_->tutorial.fullScene; }
 bool World::PortTutorialIsoKey() const { return PortTutorialActive() && KeyLayoutHasIsoKey(KeyLayout(impl_->tutorial.layout)); }
@@ -1008,6 +1015,8 @@ void World::PortTypingInput(const std::string& text, bool cancel, int player) {
 }
 
 int World::VsCpuOutcome() const { return impl_->vsCpuOutcome; }
+
+char World::PortCreditsNextChar() const { return CreditsRollNextChar(*impl_); }
 
 std::vector<PortTypingPrompt> World::PortTypingPrompts(int player) const {
     if (impl_->typingDrill.view == 1 && impl_->typingDrill.game) return impl_->typingDrill.game->PortTypingPrompts(player);  // the drill runs in its own World (ctl state / autotype)

@@ -4,6 +4,7 @@
 // Layout and animation read from the code (sprite draw 0x004940B0 / 0x00494020, digits 0x00494140), see
 // docs/tod-parity/original-mode/COIN-SCREEN.md. Only the Original entry of the TOD front shows it (OriginalInventory()).
 #include "game/world_internal.h"
+#include "game/dmath.h"
 #include "game/sound_table.h"
 #include "game/world_typing_drill_visuals.h"
 #include <algorithm>
@@ -136,7 +137,7 @@ bool TypingCoinScreenFrame(World::Impl& w) {
             const float x = 68.f + 37.f * float(i), y = 132.f + 26.f * float(i);
             if (s.fresh & (1u << i)) {
                 // a coin earned now turns on its axis: 90 ticks a turn, width = sin (negative = seen from behind)
-                const float turn = std::sin(float(w.frame % 90) * 6.2831853f / 90.f);
+                const float turn = game::dm::sin(float(w.frame % 90) * 6.2831853f / 90.f);
                 Sprite(w, 0xDF4, x + 16.f, y + 16.f, 5.f, 0xA, turn, 1.f);
             } else {
                 Sprite(w, 0xDF4, x, y, 5.f, 5);

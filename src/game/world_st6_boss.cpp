@@ -4,6 +4,7 @@
 // the old stage6 note (removed).
 
 #include <algorithm>
+#include "game/dmath.h"
 #include <cmath>
 #include <cstring>
 
@@ -1983,8 +1984,8 @@ void TaskCreature(Task& t) {  // 0x0042C8D0
         const float sp = (std::sqrt(dz * dz + dx * dx) - RF(w, 0x004DA5D4)) * RF(w, 0x004DB448);
         float s, co;
         const double a = static_cast<double>(c.rot[1]) * mx::kToRad;
-        s = static_cast<float>(std::sin(a));
-        co = static_cast<float>(std::cos(a));
+        s = static_cast<float>(game::dm::sin(a));
+        co = static_cast<float>(game::dm::cos(a));
         c.vel[0] = s * sp;
         c.vel[2] = co * sp;
         w.Sound(0x2A16A9);

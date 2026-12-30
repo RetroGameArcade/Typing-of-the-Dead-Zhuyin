@@ -3,6 +3,7 @@
 // CONFIRMED = code read + frame-exact against the auto-play capture; CODE = read and ported, not exercised.
 
 #include <cmath>
+#include "game/dmath.h"
 #include <cstdio>
 #include <cstring>
 
@@ -22,7 +23,7 @@ float F32(const ExeImage& exe, uint32_t va) {
 // fpatan(x - cam x, z - cam z) * 65536 / 2pi (fmul qword at 24-bit precision: rounded to float), __ftol, movsx
 int YawToward(const World::Impl& w, float x, float z) {
     const float dx = x - w.cam.pos[0], dz = z - w.cam.pos[2];
-    const float a = static_cast<float>(std::atan2(static_cast<double>(dx), static_cast<double>(dz)) * mx::kToAngle);
+    const float a = static_cast<float>(game::dm::atan2(static_cast<double>(dx), static_cast<double>(dz)) * mx::kToAngle);
     return static_cast<int16_t>(static_cast<int>(a));
 }
 

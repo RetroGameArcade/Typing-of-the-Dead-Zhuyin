@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- todi18n for Android (docs/ANDROID-PORT.md). Built by tools/android/build-apk.sh, not by Gradle. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.todi18n.app" android:versionCode="4" android:versionName="0.4.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.todi18n.app" android:versionCode="5" android:versionName="0.5.0">
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.INTERNET" />   <!-- network play: without it every socket() fails (EACCES) -->
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />

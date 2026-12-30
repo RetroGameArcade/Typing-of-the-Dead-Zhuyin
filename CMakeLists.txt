@@ -16,6 +16,13 @@ if(MSVC)
   add_compile_options(/utf-8)
 endif()
 
+# Lock-step network play (docs/NETWORK-DETERMINISM.md): both machines must compute the same floats. A compiler that fuses a * b + c into one
+# FMA (GCC by default, Clang within a statement, on any target with FMA: ARM64, x86-64 with -march=haswell) rounds differently from one that
+# does not, and a two-player game then drifts apart within about a minute (tools/check_determinism.sh). Never fuse.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options(-ffp-contract=off)
+endif()
+
 # SDL assertions may otherwise embed absolute build-machine source paths.
 # Apply before FetchContent so the bundled SDL library gets the same settings.
 # Keep function names and line numbers for diagnostics, without local filenames.
@@ -93,7 +100,11 @@ target_sources(game PRIVATE src/game/world_st4_boss.cpp src/game/world_st4_held.
 target_sources(game PRIVATE src/game/world_st6.cpp src/game/world_st6_enemy.cpp src/game/world_st6_boss.cpp src/game/world_ending.cpp)  # stage 6, final boss, ending (the old stage6 note (removed))
 target_sources(game PRIVATE src/game/world_config_io.cpp)  # WorldConfig file: world_test --save-config / play --config (the old routes note (removed))
 target_sources(game PRIVATE src/game/world_front.cpp src/game/world_front_tut.cpp)  # boot / title / attract / mode select (the old frontend note (removed))
-target_sources(game PRIVATE src/game/world_tod_menu.cpp src/game/world_tod_front.cpp src/game/world_tod_password.cpp)
+target_sources(game PRIVATE src/game/world_tod_menu.cpp src/game/world_tod_front.cpp src/game/world_tod_password.cpp src/game/world_tod_network.cpp)
+# Platform-independent sin / cos / tan / atan / atan2 / acos / hypot for the simulation (lock-step play): src/game/dmath.h, fdlibm from SDL
+target_sources(game PRIVATE src/game/world_digest.cpp src/game/dmath.cpp src/game/fdlibm/s_atan.c src/game/fdlibm/e_atan2.c src/game/fdlibm/s_sin.c src/game/fdlibm/s_cos.c src/game/fdlibm/s_tan.c
+  src/game/fdlibm/k_sin.c src/game/fdlibm/k_cos.c src/game/fdlibm/k_tan.c src/game/fdlibm/e_rem_pio2.c src/game/fdlibm/k_rem_pio2.c src/game/fdlibm/s_fabs.c
+  src/game/fdlibm/s_floor.c src/game/fdlibm/s_scalbn.c src/game/fdlibm/s_copysign.c)
 target_sources(game PRIVATE src/game/typing_mode.cpp src/game/typing_words.cpp src/game/typing_language.cpp src/game/world_typing.cpp src/game/world_typing_vscpu.cpp src/game/world_tod_vscpu_select.cpp src/game/config_ui_draw.cpp src/game/config_ui_layout.cpp src/game/config_ui_text.cpp src/game/glyph_mip.cpp src/game/ui_label.cpp src/game/world_config_menu.cpp src/game/language_menu.cpp src/game/typing_sound_groups.cpp src/game/world_language_settings.cpp src/game/world_keyboard_setup.cpp src/game/world_typing_pause.cpp src/game/json_mini.cpp src/game/typing_dictionary.cpp src/game/typing_keys.cpp src/game/typing_translations.cpp src/game/typing_catalogue.cpp src/game/config_editor.cpp src/game/tutorial_text.cpp)
 target_sources(game PRIVATE src/game/typing_profile.cpp)
 target_sources(game PRIVATE src/game/world_typing_choice.cpp)
@@ -110,6 +121,18 @@ target_sources(game PRIVATE src/game/world_typing_drill_visuals.cpp src/game/wor
 target_sources(game PRIVATE src/game/world_typing_drill_game.cpp src/game/world_typing_drill_runtime.cpp)
 target_sources(game PRIVATE src/game/world_typing_drill_name.cpp)
 target_sources(game PRIVATE src/game/world_typing_original.cpp)
+add_executable(dmath_test tests/dmath_test.cpp src/game/dmath.cpp src/game/fdlibm/s_atan.c src/game/fdlibm/e_atan2.c src/game/fdlibm/s_sin.c src/game/fdlibm/s_cos.c src/game/fdlibm/s_tan.c src/game/fdlibm/k_sin.c src/game/fdlibm/k_cos.c src/game/fdlibm/k_tan.c src/game/fdlibm/e_rem_pio2.c src/game/fdlibm/k_rem_pio2.c src/game/fdlibm/s_fabs.c src/game/fdlibm/s_floor.c src/game/fdlibm/s_scalbn.c src/game/fdlibm/s_copysign.c)
+target_include_directories(dmath_test PRIVATE src)
+add_test(NAME dmath_test COMMAND dmath_test)
+# Network session layer (two todi18n clients, lock-step): src/net, docs/NETWORK.md
+add_library(tod_net STATIC src/net/socket.cpp src/net/native_transport.cpp src/net/memory_transport.cpp src/net/session.cpp)
+target_include_directories(tod_net PUBLIC src)
+if(WIN32)
+  target_link_libraries(tod_net PUBLIC ws2_32)
+endif()
+add_executable(net_test tests/net_test.cpp)
+target_link_libraries(net_test PRIVATE tod_net)
+add_test(NAME net_test COMMAND net_test)
 add_executable(typing_dictionary_test tests/typing_dictionary_test.cpp src/game/typing_catalogue.cpp src/game/typing_dictionary.cpp src/game/typing_keys.cpp src/game/typing_translations.cpp src/game/json_mini.cpp src/game/typing_words.cpp src/game/typing_language.cpp)
 target_include_directories(typing_dictionary_test PRIVATE src)
 add_test(NAME typing_dictionary_test COMMAND typing_dictionary_test ${CMAKE_SOURCE_DIR}/lang)
@@ -183,11 +206,11 @@ target_link_libraries(game_sound PUBLIC game)
 add_subdirectory(src/port)
 
 # Port menus and settings.
-add_library(port_play STATIC src/port/play/settings.cpp)
+add_library(port_play STATIC src/port/play/settings.cpp src/port/play/net_bridge.cpp)
 target_sources(port_play PRIVATE src/port/play/menu_panels.cpp src/port/play/attract_preview.cpp)
 target_sources(port_play PRIVATE src/port/play/menu_logo.cpp)
 target_sources(port_play PRIVATE src/port/play/pack_preview.cpp)
-target_link_libraries(port_play PUBLIC game port_input_core)
+target_link_libraries(port_play PUBLIC game port_input_core tod_net)
 
 # Gameplay 2D layer (HUD, credits, continue, game over, subtitles); tests/hud_test.cpp.
 add_library(game_hud STATIC src/game/hud.cpp)
@@ -196,6 +219,9 @@ target_link_libraries(game_hud PUBLIC game)
 # play.exe's raw-input join logic with scripted reports (fake device handles), through the world front end.
 
 add_executable(config_symbols_test tests/config_symbols_test.cpp src/game/config_editor.cpp src/game/typing_catalogue.cpp src/game/typing_dictionary.cpp src/game/typing_keys.cpp src/game/typing_translations.cpp src/game/json_mini.cpp src/game/typing_words.cpp src/game/typing_language.cpp)
+add_executable(dictionary_network_test tests/dictionary_network_test.cpp src/game/typing_catalogue.cpp src/game/typing_dictionary.cpp src/game/typing_keys.cpp src/game/typing_translations.cpp src/game/json_mini.cpp src/game/typing_words.cpp src/game/typing_language.cpp)
+target_include_directories(dictionary_network_test PRIVATE src)
+add_test(NAME dictionary_network_test COMMAND dictionary_network_test ${CMAKE_SOURCE_DIR}/lang)
 target_include_directories(config_symbols_test PRIVATE src)
 add_test(NAME config_symbols_test COMMAND config_symbols_test ${CMAKE_SOURCE_DIR}/lang)
 add_executable(typing_duplicates_test tests/typing_duplicates_test.cpp src/game/config_editor.cpp src/game/typing_catalogue.cpp src/game/typing_dictionary.cpp src/game/typing_keys.cpp src/game/typing_translations.cpp src/game/json_mini.cpp src/game/typing_words.cpp src/game/typing_language.cpp)
@@ -215,6 +241,9 @@ add_test(NAME glyph_pack_test COMMAND glyph_pack_test ${CMAKE_SOURCE_DIR}/lang)
 add_executable(typing_edited_arcade_test tests/typing_edited_arcade_test.cpp src/game/typing_mode.cpp src/game/typing_dictionary.cpp src/game/typing_keys.cpp src/game/typing_translations.cpp src/game/json_mini.cpp src/game/typing_words.cpp src/game/typing_language.cpp src/game/typing_rules.cpp src/game/typing_profile.cpp src/game/typing_catalogue.cpp)   # edited banks reach Arcade's word picker (run with LANGDIR [codes])
 target_include_directories(typing_edited_arcade_test PRIVATE src)
 add_test(NAME typing_edited_arcade_test COMMAND typing_edited_arcade_test ${CMAKE_SOURCE_DIR}/lang)
+add_executable(typing_race_test tests/typing_race_test.cpp src/game/typing_mode.cpp src/game/typing_dictionary.cpp src/game/typing_keys.cpp src/game/typing_translations.cpp src/game/json_mini.cpp src/game/typing_words.cpp src/game/typing_language.cpp src/game/typing_rules.cpp src/game/typing_profile.cpp src/game/typing_catalogue.cpp)   # the network race for a contested word
+target_include_directories(typing_race_test PRIVATE src)
+add_test(NAME typing_race_test COMMAND typing_race_test)
 add_executable(typing_boss_words_test tests/typing_boss_words_test.cpp src/game/typing_catalogue.cpp src/game/typing_dictionary.cpp src/game/typing_keys.cpp src/game/typing_translations.cpp src/game/json_mini.cpp src/game/typing_words.cpp src/game/typing_language.cpp)
 target_include_directories(typing_boss_words_test PRIVATE src)
 add_test(NAME typing_boss_words_test COMMAND typing_boss_words_test ${CMAKE_SOURCE_DIR}/lang)

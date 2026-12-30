@@ -24,6 +24,7 @@
 // joining / continuing / pausing with start and the game over: the old twoplayer note (removed).
 
 #include <array>
+#include "game/dmath.h"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -76,7 +77,7 @@ struct ModelEdit {
     };
     std::vector<NormalX> normalX;
     // 0x004759C0(angle) (book page 0x7EE of the boss name cards): z of every inline vertex (flag bit 0 of x set) =
-    // 4.8e-5 - sin(angle) * 4 * sin(ftol(x * 2058.112)) (angles in 1/65536 turns); INT_MIN: none
+    // 4.8e-5 - game::dm::sin(angle) * 4 * game::dm::sin(ftol(x * 2058.112)) (angles in 1/65536 turns); INT_MIN: none
     int pageBend = INT32_MIN;
     // uv of inline vertex `index` (the stored words: v carries the flag bit 0 like the original writes it); the water
     // surfaces of komono kind 1 (0x0046E3A0) move them every frame
@@ -301,6 +302,7 @@ struct WorldInput {
     std::string typingText;   // Ordered physical-key characters, applied with this simulation frame.
     bool typingCancel = false;
     uint8_t typingItems = 0;  // F1..F4 edges.
+    std::string pauseKeys;    // network game: the pause screen's keys (World::PauseKey codes, or typed ASCII) of the player who paused, applied with this frame
     uint8_t typingMods = 0;   // physical Shift keys held: 0x02 left, 0x20 right (Todus 0x453EE0; the lesson's Shift pages tell the two apart)
 };
 
@@ -338,6 +340,22 @@ struct WorldCarry {
     int16_t rescueCount[10] = {};      // 0x009C89C0
     int16_t rescueKinds[10][10] = {};  // 0x009C8EC0
     int16_t civCount[10] = {};         // 0x009C9100
+};
+
+// Network play (src/net, docs/NETWORK.md): the rules both machines must share, and what the Network screen needs from the host program,
+// which owns the session. The world never touches sockets.
+struct WorldNetSettings {
+    int difficulty = 2, lives = 3, continues = 5, wordSize = 0;   // Options > Difficulty / Life / Continue / Word Size as saved (continues 0 = Free Play)
+};
+class WorldNetwork {
+public:
+    enum class State { Idle, Connecting, Review, Ready, Failed };   // Review: the host's word lists would replace the player's own; the screen asks, then Accept()
+    virtual ~WorldNetwork() = default;
+    virtual bool Host(const WorldNetSettings& mine) = 0;   // Create Session: wait for one other player
+    virtual bool Join(const std::string& address) = 0;     // Join Session: the text typed on INPUT IP ADDRESS
+    virtual State Poll() = 0;                              // every frame while the screen waits
+    virtual void Cancel() = 0;                             // leave without playing
+    virtual bool Accept() = 0;                             // after Review: use the host's word lists and go on
 };
 
 struct WorldConfig {
@@ -388,6 +406,8 @@ struct WorldConfig {
     // (world_front.cpp BootFrame).
     bool portFeatures = false;
     bool portTyping = false;  // native typing campaign; isolated from gun-mode records
+    bool portNetwork = false;           // a network game (lock-step with a remote player in slot 1 / 0): both slots seat themselves, the rules come from netSettings
+    WorldNetSettings netSettings;       // the host's rules, applied when the Arcade entry loads the saved options
     int vsCpuOpponent = -1;   // VS CPU mode (spec docs/tod-parity/vscpu): 0..4 = the computer plays slot 1 as that opponent, -1 = off
     bool typingOriginal = true;
     TypingRulesOptions typingOptions;
@@ -523,12 +543,29 @@ public:
     bool LanguageSettingsScreen() const;
     void LanguageSettingsType(std::string_view utf8);
     // TOD front end, Password Entry: the host forwards typed characters (as typed: capitals need Shift) and '\b' for Backspace.
+    // TOD front end, Network screen: true while the address is typed (INPUT IP ADDRESS); the host forwards digits, '.' and '\b' for Backspace.
+    bool NetworkTextScreen() const;
+    // FAILED!! / CANCEL!! are left on any key, as in the original (0x476680 / 0x476830): the host reports every key press here while this is true.
+    bool NetworkAnyKeyScreen() const;
+    void NetworkAnyKey();
+    // The host program provides the session (not owned); without one the screen only simulates a failed connection.
+    void SetNetwork(WorldNetwork* network);
+    // The session is up: the host program starts the network game now (a fresh World booted with cfg.portNetwork and the settings in force).
+    bool NetworkStartRequested() const;
+    // The network game was left from inside (Escape on the Mode Select: back to the main menu): the host program ends the session. EndNetwork turns the
+    // world's network rules off (the front end that follows is a normal one).
+    bool NetworkGameLeft() const;
+    void EndNetwork();
+    // The session failed (TIME OUT. DISCONNECTED. ...): the original draws the message for 800 frames and the game goes on locally. Call after EndNetwork. Placement as FUN_00477ea0 (US): white system-font text at y 456, x 0 for the host and x 440 for the client (`right`).
+    void ShowNetworkMessage(const std::string& text, bool right);
+    void NetworkType(std::string_view text);
     bool PasswordScreen() const;
     void PasswordType(std::string_view text);
     void PasswordResetKey();   // F10 on the Password Entry screen: asks whether to reset all password unlocks
     bool PortTypingReportActive() const;
     void PortTypingInput(const std::string& text, bool cancel = false, int player = 0);
     std::vector<PortTypingPrompt> PortTypingPrompts(int player = 0) const;
+    char PortCreditsNextChar() const;   // the debug auto typer: the next letter of the typed credits roll, 0 = none
     TypingStats PortTypingStats(int player = 0) const;
     int VsCpuOutcome() const;  // VS CPU: 0 chapter running, 1 human won, 2 CPU won, 3 tie
     // The keys of the tutorial laptop that glow this frame: indices of the game's key table (the position of the key on a US keyboard,

@@ -380,6 +380,15 @@ bool StaffRollFrame(World::Impl& w) {
 
 bool CreditsRollActive(World::Impl& w) { return R(w) && !R(w)->ended; }
 
+// The letter a typist should type next (the debug auto typer): the rest of the line being typed, else the first letter of the oldest line
+// (what TypeLetter takes). 0 when nobody types (no roll, the Boss mode roll, the roll has ended) or no line is open.
+char CreditsRollNextChar(World::Impl& w) {
+    const Roll* r = R(w);
+    if (!r || r->ended || !r->typing || r->lines.empty()) return 0;
+    const Line& l = r->selected >= 0 ? r->lines[size_t(r->selected)] : r->lines.front();
+    return l.progress < l.text.size() ? l.text[l.progress] : char(0);
+}
+
 bool QueueCreditsRollText(World::Impl& w, std::string_view text) {
     Roll* r = R(w);
     if (!r || r->ended) return false;

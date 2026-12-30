@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include "game/menu_text.h"
 #include "game/typing_language.h"
+#include "game/typing_dictionary.h"
 #include "game/menu_audio.h"
 #include "game/sound_table.h"
 #include "game/world_modes.h"
@@ -72,7 +73,7 @@ bool TypingSettings(World::Impl& w, bool save) {
         const auto equal = line.find('=');
         if (equal == std::string::npos) continue;
         const auto key = line.substr(0,equal);
-        if (key == "language") { TypingLanguageSet(line.substr(equal+1)); continue; }
+        if (key == "language") { if (!DictionaryNetworkActive()) TypingLanguageSet(line.substr(equal+1)); continue; }   // a network game plays in the host's language
         int value = -1;
         try { value = std::stoi(line.substr(equal+1)); } catch (...) { continue; }
         bool isSound = false;
@@ -138,10 +139,17 @@ void TodVsCpuStart(World::Impl& w) {   // the opponent is chosen: the Chapter Se
 void TodMenuConfirm(World::Impl& w, int entry) {
     // Carousel order (drum index): Arcade, Original, Tutorial, Drill, Boss, Rankings, Options, Password Entry, Network.
     // Arcade starts the typing campaign at once with the saved rules; Drill, Rankings and Options use the existing pages.
-    // Original, Tutorial, Boss, Password Entry and Network are not ported yet.
+    // Network opens the NETWORK CONNECTION screen (world_tod_network.cpp).
     switch (entry) {
     case 0:  // Arcade: the library scene starts with the saved rules; Mode Select (Training / Story) over it, then the Chapter Select
         if (!w.front.typingOptionsLoaded) { TypingSettings(w, false); w.front.typingOptionsLoaded = true; }
+        if (w.cfg.portNetwork) {   // a network game plays with the host's rules, whatever this machine saved
+            auto& o = w.cfg.typingOptions;
+            o.difficulty = TypingDifficulty(std::clamp(w.cfg.netSettings.difficulty, 0, 4));
+            o.startingLives = w.cfg.netSettings.lives;
+            o.continues = w.cfg.netSettings.continues;
+            o.wordSize = w.cfg.netSettings.wordSize == 1 ? TypingWordSize::Large : TypingWordSize::Normal;
+        }
         w.front.todOriginalEntry = false;
         w.front.todSelectStart = true;
         w.front.todSelect = 1;
@@ -170,6 +178,7 @@ void TodMenuConfirm(World::Impl& w, int entry) {
     case 5: w.front.todScreen = TodScreen::kRankings; w.front.todSel = 0; w.Sound(0x121A9); break;  // Rankings
     case 6: w.front.todScreen = TodScreen::kOptions; w.front.todSel = 0; w.Sound(0x121A9); break;  // Options
     case 7: TodPasswordOpen(w); break;  // Password Entry
+    case 8: if (!TodNetworkOpen(w)) w.Sound(0x121A9); break;  // Network (a bank built before the network screen existed: nothing happens, as before)
     case 10: TodVsCpuSelectOpen(w); break;  // VS CPU mode
     case 9:  // Configuration Mode
         if (!w.front.typingOptionsLoaded) { TypingSettings(w, false); w.front.typingOptionsLoaded = true; }
@@ -227,6 +236,7 @@ static bool TodScreenFrame2(World::Impl& w) {
     const bool confirm = buttons & 0xC, cancel = buttons & 2;
     auto leave = [&] { f.todScreen = TodScreen::kNone; w.Sound(0x500A9); };
     constexpr uint32_t kRed = 0xFFFF2A2A, kWhite = 0xFFF2F2F2;
+    if (f.todScreen == TodScreen::kNetwork) return TodNetworkFrame(w, buttons);                          // Network
     if (f.todScreen == TodScreen::kVsCpuSelect) return TodVsCpuSelectFrame(w, buttons);                  // VS CPU mode
     if (f.todScreen == TodScreen::kConfigLanguage || f.todScreen == TodScreen::kConfigActions) return ConfigMenuFrame(w, buttons);   // Configuration Mode
     if (f.todScreen == TodScreen::kLanguageSettings) return LanguageSettingsFrame(w, buttons);                 // Options > Language settings
