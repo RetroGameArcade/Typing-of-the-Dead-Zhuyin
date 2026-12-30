@@ -1,0 +1,5 @@
+name 繁體中文（注音選字）
+menu Zhuyin
+glyphs 52 64 56 1
+reference_only 1
+ime_commit 1
