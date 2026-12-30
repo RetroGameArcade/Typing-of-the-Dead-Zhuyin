@@ -1,8 +1,8 @@
 #pragma once
 
-// The port's settings file (todi18n_settings.ini, "key=value" lines): only the two typing keyboards and their layouts chosen in
-// "Keyboard setup" are stored. Volumes and display values are built-in defaults for a run (sound groups
-// have their own storage in the typing options).
+// The port's settings file (todi18n_settings.ini, "key=value" lines): the two typing keyboards and their layouts chosen in
+// "Keyboard setup", plus the viewport aspect (F9 cycles 16:9/21:9/32:9/4:3; default 16:9), are stored. Volumes and other
+// display values are built-in defaults for a run (sound groups have their own storage in the typing options).
 
 #include <cstdint>
 #include <string>
@@ -14,7 +14,7 @@ namespace play {
 struct Settings {
     int music = 5, sfx = 5;    // 0..10 (gain = value / 10); not stored
     int master = 5, attraction = 5;   // master scales all audio; attraction controls the menu's background loop; not stored
-    DisplaySettings display;          // not stored
+    DisplaySettings display;          // only display.viewport is stored
     // Typing mode, two players: OS names of the keyboards chosen for player 1 / 2 ("Keyboard setup").
     // Empty = not set up: the first keyboard that types is player 1, a second one player 2.
     std::string typingKeyboard[2];

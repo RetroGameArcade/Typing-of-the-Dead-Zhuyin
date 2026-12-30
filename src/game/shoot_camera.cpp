@@ -1,6 +1,7 @@
 #include "game/shoot_camera.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include "game/camera.h"

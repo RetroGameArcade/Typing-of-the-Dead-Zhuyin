@@ -12,7 +12,7 @@ struct DisplaySettings {
     bool fullscreen = false;
     int windowScale = 2;    // the window opens at this multiple of 640x480
     bool stretch = false;   // false: the 4:3 image centred with bars
-    int viewport = 0;       // 0 original 4:3
+    int viewport = 1;       // 0 original 4:3, 1 = 16:9 (default), 2 = 21:9, 3 = 32:9, 4 = follow window; F9 cycles 1->2->3->0
     port::BloodColor bloodColor = port::BloodColor::Red;
     int crt = 0;            // 0 off
     int renderScale = 2;    // internal resolution of the frame: x 640x480 (the 2x window's own pixels)
