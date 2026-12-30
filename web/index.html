@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<title>The Typing of the Dead 繁體注音選字版</title>
+<style>
+  html, body { margin:0; padding:0; background:#000; color:#eee; height:100%;
+    font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; overflow:hidden;
+    position:fixed; inset:0; }
+  #gate { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:16px; background:#0a0a0a; z-index:50; padding:24px; text-align:center; }
+  #gate h1 { font-size:22px; font-weight:600; margin:0; }
+  #gate p { margin:0; color:#aaa; font-size:14px; }
+  #gate input { font-size:20px; padding:10px 14px; width:min(280px,80vw); text-align:center;
+    background:#1a1a1a; color:#eee; border:1px solid #444; border-radius:8px; outline:none; }
+  #gate button { font-size:16px; padding:10px 22px; background:#7a1010; color:#fff;
+    border:0; border-radius:8px; cursor:pointer; }
+  #gate .err { color:#ff7070; min-height:20px; font-size:14px; }
+  /* #app wraps stage + status + bar + IME input so fullscreen contains
+     everything; fullscreen on the canvas/stage alone would leave the
+     input outside the fullscreen subtree and kill IME input. Its size
+     tracks visualViewport so the soft keyboard shrinks the stage
+     instead of pushing it off-screen. */
+  #app { position:fixed; left:0; top:0; width:100%; height:100%; display:none;
+    flex-direction:column; background:#000; }
+  #app:fullscreen { width:100%; height:100%; }
+  #stage { flex:1 1 auto; min-height:0; display:flex; align-items:center; justify-content:center; background:#000; }
+  canvas { display:block; background:#000; touch-action:none; }
+  /* No on-screen menu buttons: Gboard enter/backspace and vertical
+     swipes on the picture drive menus (see ime-bridge.js). The IME
+     field / mirror / status are translucent overlays so the canvas
+     can fill everything above the soft keyboard. */
+  #stage { touch-action:none; }
+  @media (pointer:coarse) { #stage { align-items:flex-start; } }
+  #status { position:absolute; top:8px; left:10px; z-index:40; font-size:12px; color:#9c9;
+    text-shadow:0 1px 2px #000; pointer-events:none; white-space:pre-line; }
+</style>
+</head>
+<body>
+<div id="gate">
+  <h1>The Typing of the Dead 繁體注音選字版</h1>
+  <p>私人測試，請輸入密碼</p>
+  <input id="pw" type="password" inputmode="numeric" autocomplete="off" placeholder="密碼">
+  <button id="enter" type="button">進入</button>
+  <div class="err" id="err"></div>
+</div>
+
+<div id="app">
+  <div id="stage"><canvas id="canvas"></canvas></div>
+  <div id="status"></div>
+</div>
+
+<script src="ime-bridge.js?v=11"></script>
+<script src="asset-loader.js?v=11"></script>
+<script>
+(function () {
+  'use strict';
+  // Front-end gate only: this is a private-test threshold, NOT access
+  // control. Anyone can read this file and the game files behind it.
+  // Real protection must be enforced by the host (see report).
+  var PASS_HASH = '8a83355fbf15d5cc13ec1992fc0e47e1e38a6e0d3a0fb508321fef48e14dcf63';
+  var statusEl = document.getElementById('status');
+  var app = document.getElementById('app');
+  var touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  var statusTimer = 0;
+  function status(msg) {
+    statusEl.textContent = msg;
+    if (msg) console.log('[page]', msg);
+    clearTimeout(statusTimer);
+    // Transient lines (engine up) vanish on their own; loading progress
+    // keeps refreshing this, and completion sends '' to clear at once.
+    if (msg && msg.indexOf('載入中') < 0 && msg.indexOf('下載') < 0) {
+      statusTimer = setTimeout(function () { statusEl.textContent = ''; }, 2500);
+    }
+  }
+
+  // GL capability probe (diagnostics for mobile texture reports).
+  try {
+    var probe = document.createElement('canvas').getContext('webgl');
+    if (probe) {
+      var dbg = probe.getExtension('WEBGL_debug_renderer_info');
+      window.TodGlInfo = {
+        renderer: dbg ? probe.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : probe.getParameter(probe.RENDERER),
+        maxTexture: probe.getParameter(probe.MAX_TEXTURE_SIZE),
+        npot: !!probe.getExtension('OES_texture_npot'),
+        depth24: !!probe.getExtension('OES_depth24'),
+        dpr: window.devicePixelRatio
+      };
+      console.log('[gl]', JSON.stringify(window.TodGlInfo));
+    }
+  } catch (e) { console.warn('[gl] probe failed', e); }
+
+  function fitCanvas() {
+    var canvas = document.getElementById('canvas');
+    var stage = document.getElementById('stage');
+    var w = stage.clientWidth, h = stage.clientHeight;
+    if (!w || !h) return;
+    // Fill everything above the soft keyboard (#app already shrank
+    // to the visual viewport / VirtualKeyboard height). The IME
+    // field and mirror overlay the picture translucently instead of
+    // reserving height, so 16:9 is as large as the space allows.
+    var ar = touch ? 4 / 3 : 16 / 9;
+    var cw = w, ch = Math.round(w / ar);
+    if (ch > h) { ch = h; cw = Math.round(h * ar); }
+    canvas.style.width = cw + 'px';
+    canvas.style.height = ch + 'px';
+  }
+  function syncViewport() {
+    // Keep #app exactly on the visible area: when the soft keyboard
+    // opens, visualViewport shrinks and may offset; sizing/positioning
+    // #app to it shrinks the stage above the keyboard instead of the
+    // browser scrolling/pushing the game off the top.
+    if (vkHeight > 0 && !document.fullscreenElement) {
+      app.style.width = window.innerWidth + 'px';
+      app.style.height = (window.innerHeight - vkHeight) + 'px';
+      app.style.left = '0'; app.style.top = '0';
+    } else if (window.visualViewport && !document.fullscreenElement) {
+      app.style.width = window.visualViewport.width + 'px';
+      app.style.height = window.visualViewport.height + 'px';
+      app.style.left = window.visualViewport.offsetLeft + 'px';
+      app.style.top = window.visualViewport.offsetTop + 'px';
+    } else {
+      app.style.width = '100%'; app.style.height = '100%';
+      app.style.left = '0'; app.style.top = '0';
+    }
+    fitCanvas();
+  }
+  window.addEventListener('resize', syncViewport);
+  window.addEventListener('orientationchange', function () { setTimeout(syncViewport, 300); });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncViewport);
+    window.visualViewport.addEventListener('scroll', syncViewport);
+  }
+  // VirtualKeyboard API (Chrome Android): let the keyboard overlay the
+  // page instead of resizing/scrolling it, and shrink #app by the
+  // keyboard height from geometrychange. Fallback: visualViewport above.
+  var vkHeight = 0;
+  if (touch && navigator.virtualKeyboard) {
+    try {
+      navigator.virtualKeyboard.overlaysContent = true;
+      navigator.virtualKeyboard.addEventListener('geometrychange', function (e) {
+        vkHeight = e.target.boundingRect ? e.target.boundingRect.height : 0;
+        console.log('[page] virtualKeyboard height =', vkHeight);
+        syncViewport();
+      });
+      console.log('[page] virtualKeyboard overlaysContent on');
+    } catch (err) { console.warn('[page] virtualKeyboard unavailable', err); }
+  }
+
+  async function sha256(text) {
+    var buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf)).map(function (b) {
+      return b.toString(16).padStart(2, '0');
+    }).join('');
+  }
+  function focusIme() { if (window.TodIme) TodIme.focus(); }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else if (app.requestFullscreen) {
+      var p = app.requestFullscreen();
+      if (p && p.catch) p.catch(function (e) { console.warn('[page] fullscreen failed', e); });
+    } else if (app.webkitRequestFullscreen) {
+      app.webkitRequestFullscreen();
+    }
+  }
+  document.addEventListener('fullscreenchange', function () {
+    console.log('[page] fullscreenElement =',
+      document.fullscreenElement && document.fullscreenElement.id);
+    syncViewport();
+    setTimeout(syncViewport, 300);
+    // Entering/leaving fullscreen moves focus to <body>; put it back on
+    // the IME input so composition keeps working without the button.
+    if (!touch || (window.TodIme && TodIme.isEnabled())) focusIme();
+  });
+  // The engine's F11 / Alt+Enter would ask SDL to fullscreen the canvas
+  // alone, leaving the IME input outside. Intercept in capture phase
+  // (before SDL's listeners) and fullscreen #app instead.
+  window.addEventListener('keydown', function (e) {
+    var fsKey = e.key === 'F11' || (e.altKey && e.key === 'Enter');
+    if (fsKey && app.style.display !== 'none') {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleFullscreen();
+    }
+  }, true);
+
+  function startGame() {
+    document.getElementById('gate').style.display = 'none';
+    app.style.display = 'flex';
+    syncViewport();
+    // Default IME on (desktop): focus inside the start click gesture so
+    // composition works immediately, no need to press 開啟鍵盤. On touch
+    // devices this would pop the soft keyboard over the loading screen,
+    // so there the button / visible field remains the opener.
+    if (!touch) focusIme();
+    status('載入引擎中…');
+    window.Module = {
+      canvas: document.getElementById('canvas'),
+      // --audio required: with a game-dir arg the engine defaults to silent (play.cpp)
+      arguments: ['/game', '--renderer', 'gles2', '--audio']
+        .concat(touch ? ['--settings', '/tod-settings.ini'] : []).concat(
+        (new URLSearchParams(location.search).get('args') || '').split(' ').filter(Boolean)),
+      ENV: new URLSearchParams(location.search).has('trace') ? { TOD_SOUND_TRACE: '1' } : {},
+      preRun: [function () {
+        if (touch) { try { FS.writeFile('/tod-settings.ini', 'viewport=0\n'); } catch (e) {} }
+      }, TodAssets.preRun('game-files', 'game-manifest.json')],
+      print: function (t) { console.log('[game]', t); },
+      printErr: function (t) { console.warn('[game]', t); },
+      onRuntimeInitialized: function () { status('引擎啟動'); if (!touch) focusIme(); },
+      setStatus: function (t) { if (t !== undefined) status(t); }
+    };
+    var s = document.createElement('script');
+    s.src = 'tod.js?v=11';
+    s.onerror = function () { status('引擎載入失敗（tod.js 不存在或網路錯誤）'); };
+    document.body.appendChild(s);
+  }
+
+  async function tryEnter() {
+    var pw = document.getElementById('pw').value;
+    var err = document.getElementById('err');
+    if (!window.crypto || !crypto.subtle) {
+      err.textContent = '此瀏覽器不支援安全連線雜湊（需要 HTTPS 或 localhost）';
+      return;
+    }
+    if (await sha256(pw) === PASS_HASH) {
+      try { sessionStorage.setItem('tod-unlocked', '1'); } catch (e) {}
+      startGame();
+    } else {
+      err.textContent = '密碼不正確';
+    }
+  }
+  document.getElementById('enter').addEventListener('click', tryEnter);
+  document.getElementById('pw').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') tryEnter();
+  });
+  function sendKey(key, code, keyCode) {
+    var canvas = document.getElementById('canvas');
+    // Keyup delayed: down+up in the same tick can be consumed by the
+    // engine within one frame and the press edge lost.
+    canvas.dispatchEvent(new KeyboardEvent('keydown',
+      { key: key, code: code, keyCode: keyCode, which: keyCode, bubbles: true }));
+    setTimeout(function () {
+      canvas.dispatchEvent(new KeyboardEvent('keyup',
+        { key: key, code: code, keyCode: keyCode, which: keyCode, bubbles: true }));
+    }, 150);
+  }
+  window.TodSendKey = sendKey;
+  // Menu navigation on touch: swipe up/down on the picture = ArrowUp/
+  // ArrowDown (one step per swipe, release before the next). Only in
+  // menu state (engine text input off) so gameplay swipes do nothing;
+  // small taps still just refocus the IME input as before. Enter/Esc
+  // come from Gboard's own enter/backspace keys via ime-bridge.js.
+  var swipe = null;
+  var stageEl = document.getElementById('stage');
+  stageEl.addEventListener('pointerdown', function (e) {
+    // A user gesture: the only moment mobile browsers open the keyboard.
+    // Desktop too: clicking the game re-attaches the IME by default.
+    focusIme();
+    if (e.pointerType === 'touch') {
+      swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, fired: false };
+    }
+  });
+  stageEl.addEventListener('pointermove', function (e) {
+    if (!swipe || e.pointerId !== swipe.id || swipe.fired) return;
+    if (window.TodIme && TodIme.isEnabled()) return; // in game: no-op
+    var dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+      swipe.fired = true;
+      if (dy < 0) sendKey('ArrowUp', 'ArrowUp', 38);
+      else sendKey('ArrowDown', 'ArrowDown', 40);
+      console.log('[page] swipe', dy < 0 ? 'up' : 'down');
+    }
+  });
+  function endSwipe(e) { if (swipe && e.pointerId === swipe.id) swipe = null; }
+  stageEl.addEventListener('pointerup', endSwipe);
+  stageEl.addEventListener('pointercancel', endSwipe);
+
+  var unlocked = false;
+  try { unlocked = sessionStorage.getItem('tod-unlocked') === '1'; } catch (e) {}
+  if (unlocked) startGame();
+})();
+</script>
+</body>
+</html>

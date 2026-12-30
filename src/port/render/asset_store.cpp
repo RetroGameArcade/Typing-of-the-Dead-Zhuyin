@@ -559,6 +559,12 @@ void AssetStore::PrefetchPolFile(const std::string& polName) {
 }
 
 void AssetStore::PrefetchTexName(const std::string& name) {
+#ifdef __EMSCRIPTEN__
+    // No worker threads in the web build (no pthreads / SharedArrayBuffer
+    // requirement): Texture() decodes on demand on the main thread.
+    (void)name;
+    return;
+#endif
     static const bool log = getenv("TOD_PLAY_TIMING") != nullptr;
     auto found = byFile_.find(name);
     if (found == byFile_.end()) return;

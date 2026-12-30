@@ -2,10 +2,87 @@
 #include "sound_driver.h"
 
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 namespace game {
+
+namespace {
+int64_t NowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+// Web: sound ships as Opus and is decoded to WAV on demand by the page
+// (asset-loader.js), bounded by an LRU cache, instead of decoding all
+// 442MB up front into MEMFS (which OOM-black-screened phones). When a
+// file is missing, ask the page to decode that one file; BGM/voice then
+// start via RetryPending, SE plays from the next hit.
+void RequestWebSound(const std::string& path) {
+#ifdef __EMSCRIPTEN__
+    EM_ASM({ if (window.TodAssets && TodAssets.requestSound) TodAssets.requestSound(UTF8ToString($0)); },
+           path.c_str());
+#else
+    (void)path;
+#endif
+}
+}  // namespace
+
+void SoundDriver::NotePlayResult(int channel, const std::string& path, bool loop, LoopRegion region, bool ok) {
+    Pending* p = channel == kSndBgmChannel ? &pendingBgm_
+                 : channel == kSndVoiceChannel ? &pendingVoice_ : nullptr;
+    if (ok) {
+        if (p) p->active = false;
+        return;
+    }
+    RequestWebSound(path);  // SE included: decode now, next hit plays
+    if (!p) return;
+#ifdef __EMSCRIPTEN__
+    // The file is probably still downloading (staged web loading); keep the request for RetryPending.
+    // A fallback attempt right after this one overwrites/clears it, so only the final failure sticks.
+    const bool sameRequest = p->active && p->path == path;
+    p->path = path;
+    p->loop = loop;
+    p->region = region;
+    p->group = curGroup_;
+    if (!sameRequest) { p->sinceMs = NowMs(); p->attempts = 0; }  // voice expiry anchored to first failure
+    p->active = true;
+    if (!sameRequest) fprintf(stderr, "sound pending (file not arrived yet): %s\n", path.c_str());
+#else
+    (void)path; (void)loop; (void)region;
+#endif
+}
+
+void SoundDriver::RetryPending() {
+    if (!pendingBgm_.active && !pendingVoice_.active) return;
+    const int64_t now = NowMs();
+    if (now - lastRetryMs_ < 500) return;
+    lastRetryMs_ = now;
+    // A voice line replayed long after its subtitle is worse than silence; drop it after 15 s.
+    if (pendingVoice_.active && now - pendingVoice_.sinceMs > 15000) pendingVoice_.active = false;
+    struct Job { Pending* slot; int channel; };
+    for (Job job : {Job{&pendingBgm_, kSndBgmChannel}, Job{&pendingVoice_, kSndVoiceChannel}}) {
+        if (!job.slot->active) continue;
+        if (job.channel == kSndBgmChannel && pendingSuspended_) continue;
+        if (b_.IsPlaying(job.channel)) { job.slot->active = false; continue; }
+        const Pending req = *job.slot;
+        // Keep the slot active through PlayFile: NotePlayResult clears it on success and
+        // recognises the same request on failure (no log spam, voice expiry stays anchored).
+        const int savedGroup = curGroup_;
+        curGroup_ = req.group;
+        const bool ok = PlayFile(req.path, req.loop, job.channel, 0xFFFFFFFF, req.region);
+        curGroup_ = savedGroup;
+        if (ok) fprintf(stderr, "sound pending arrived, now playing: %s\n", req.path.c_str());
+        else if (++job.slot->attempts % 10 == 1)
+            fprintf(stderr, "sound pending retry still missing: %s\n", req.path.c_str());
+    }
+}
 
 bool SoundDriver::InRing(int ch) const {
     for (const Slot& s : ring_)
@@ -72,6 +149,7 @@ bool SoundDriver::PlayFile(const std::string& path, bool loop, int channel, uint
     }
     if (customLoop && !b_.SetLoopRegion(ch, region.startFrame, region.endFrame, region.sampleRate)) {
         b_.Release(ch);
+        NotePlayResult(channel, path, loop, region, false);
         return false;
     }
     if (channel == kSndAutoChannel) {
@@ -82,7 +160,9 @@ bool SoundDriver::PlayFile(const std::string& path, bool loop, int channel, uint
             ++nLoops_;
         }
     }
-    return b_.Play(ch, loop);
+    const bool ok = b_.Play(ch, loop);
+    NotePlayResult(channel, path, loop, region, ok);
+    return ok;
 }
 
 // port volume settings (not in the original)
@@ -113,10 +193,12 @@ void SoundDriver::StopLoopedSe() {
 void SoundDriver::Command(uint32_t cmd) {
     switch (cmd) {
     case 0x2A0:
+        pendingSuspended_ = true;
         b_.Pause(kSndBgmChannel);
         return;
     case 0x3A0:
-        b_.Play(kSndBgmChannel, bgmLoop_);
+        pendingSuspended_ = false;
+        if (!b_.Play(kSndBgmChannel, bgmLoop_)) lastRetryMs_ = 0;  // let RetryPending fire at once
         return;
     case 0x300A0:
     case 0x1100A0:
@@ -142,9 +224,12 @@ void SoundDriver::StopSlot(int slot) {
     if (slot == 0) {
         previewMusicId_ = 0;
         previewMusicPaused_ = previewResumeOnActivate_ = false;
+        if (pendingBgm_.active) fprintf(stderr, "sound pending cleared by stop: %s\n", pendingBgm_.path.c_str());
+        pendingBgm_.active = false;
         b_.Stop(kSndBgmChannel);
         b_.Release(kSndBgmChannel);
     } else if (slot == 1) {
+        pendingVoice_.active = false;
         b_.Stop(kSndVoiceChannel);
         b_.Release(kSndVoiceChannel);
     } else {

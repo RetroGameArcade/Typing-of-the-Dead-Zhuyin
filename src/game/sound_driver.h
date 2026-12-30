@@ -80,6 +80,12 @@ public:
 
     uint32_t CurrentBgm() const { return curBgm_; }  // 0x009C8FB8
 
+    // Web staged loading: a BGM/voice file may not have downloaded yet when the game starts it, and the
+    // original layer never retries, so that track/line would stay silent for the whole segment. Remember
+    // the failed fixed-channel request and retry it (throttled) until the file arrives. Call every frame.
+    // No-op unless a request is pending (pending is only recorded on Emscripten builds).
+    void RetryPending();
+
     // The port's volume settings (not in the original): a gain 0..1 per category, applied through SoundBackend::SetGain
     // when a channel gets its buffer (PlayFile) and at once to every channel by SetVolumes. Categories: kMusic = the BGM
     // channel 15; kSfx = everything else (voices and the coin channel included).
@@ -114,6 +120,21 @@ private:
     uint32_t previewMusicId_ = 0;
     bool previewMusicPaused_ = false;
     bool previewResumeOnActivate_ = false;
+    // Pending fixed-channel requests whose file was missing at play time (web only, see RetryPending).
+    struct Pending {
+        std::string path;
+        bool loop = false;
+        LoopRegion region;
+        int group = -1;
+        int64_t sinceMs = 0;
+        int attempts = 0;
+        bool active = false;
+    };
+    Pending pendingBgm_;
+    Pending pendingVoice_;
+    bool pendingSuspended_ = false;  // BGM paused by Command 0x2A0 / focus loss: do not start it meanwhile
+    int64_t lastRetryMs_ = 0;
+    void NotePlayResult(int channel, const std::string& path, bool loop, LoopRegion region, bool ok);
     // port volume settings
     void ApplyGain(int ch) { b_.SetGain(ch, vol_.gain[cat_[ch]] * (grp_[ch] < kTypingSoundGroups ? groupGain_[grp_[ch]] : 1.0f)); }
     void Assign(int ch, const std::string& path) { cat_[ch] = Classify(ch, path); grp_[ch] = uint8_t(curGroup_ < 0 ? kTypingSoundGroups : curGroup_); ApplyGain(ch); }

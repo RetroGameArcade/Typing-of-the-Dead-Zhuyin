@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IME 組字事件測試</title>
+<style>
+  body { font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;
+    margin:24px; line-height:1.6; }
+  #prompt { font-size:40px; letter-spacing:4px; }
+  #prompt .done { color:#bbb; text-decoration:line-through; }
+  #comp { font-size:24px; min-height:36px; color:#06c; }
+  input { font-size:20px; padding:8px; width:min(420px,90vw); }
+  #log { white-space:pre-wrap; font-family:monospace; font-size:13px;
+    background:#111; color:#9f9; padding:12px; max-height:50vh; overflow:auto; }
+</style>
+</head>
+<body>
+<h1>瀏覽器 IME 組字事件測試</h1>
+<p>切到你的注音輸入法，在下面輸入框組字選字，把題目逐字打掉。
+這頁驗證 compositionstart/update/end 與送出漢字在你的瀏覽器是否完整。</p>
+<div id="prompt"></div>
+<div id="comp"></div>
+<input id="in" type="text" autocomplete="off" autocapitalize="off" placeholder="在這裡用注音組字">
+<p id="stat"></p>
+<div id="log"></div>
+<script>
+(function () {
+  'use strict';
+  var words = ['早安你們好', '恭喜發財', '珍珠奶茶', '夜市小吃'];
+  var wi = 0, pos = 0, miss = 0, composeStart = 0;
+  var promptEl = document.getElementById('prompt');
+  var compEl = document.getElementById('comp');
+  var statEl = document.getElementById('stat');
+  var logEl = document.getElementById('log');
+  var input = document.getElementById('in');
+
+  function log(msg) {
+    logEl.textContent += msg + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+    console.log('[ime-test]', msg);
+  }
+  function render() {
+    var w = words[wi];
+    promptEl.innerHTML = '';
+    for (var i = 0; i < w.length; i++) {
+      var s = document.createElement('span');
+      s.textContent = w[i];
+      if (i < pos) s.className = 'done';
+      promptEl.appendChild(s);
+    }
+    statEl.textContent = 'MISS ' + miss;
+  }
+  function commit(text) {
+    // Same rule as the game: per character, first wrong char = 1 MISS
+    // and the rest of this commit is void.
+    for (var i = 0; i < text.length; i++) {
+      var w = words[wi];
+      if (pos >= w.length) break;
+      if (text[i] === w[pos]) { pos++; log('hit ' + text[i]); }
+      else { miss++; log('MISS ' + text[i] + ' (expected ' + w[pos] + '), rest void'); break; }
+    }
+    if (pos >= words[wi].length) {
+      var secs = composeStart ? ((performance.now() - composeStart) / 1000).toFixed(2) : '?';
+      log('word done: ' + words[wi] + ' compose~' + secs + 's');
+      wi = (wi + 1) % words.length; pos = 0; composeStart = 0;
+    }
+    render();
+  }
+  input.addEventListener('compositionstart', function (e) {
+    if (!composeStart) composeStart = performance.now();
+    log('compositionstart data=' + JSON.stringify(e.data || ''));
+  });
+  input.addEventListener('compositionupdate', function (e) {
+    compEl.textContent = e.data || '';
+    log('compositionupdate data=' + JSON.stringify(e.data || ''));
+  });
+  input.addEventListener('compositionend', function (e) {
+    compEl.textContent = '';
+    log('compositionend data=' + JSON.stringify(e.data || ''));
+    if (e.data) commit(e.data);
+    setTimeout(function () { input.value = ''; }, 0);
+  });
+  input.addEventListener('input', function (e) {
+    log('input type=' + e.inputType + ' data=' + JSON.stringify(e.data) +
+        ' value=' + JSON.stringify(input.value) + ' isComposing=' + e.isComposing);
+    if (!e.isComposing && e.inputType === 'insertText' && e.data) {
+      commit(e.data);
+      setTimeout(function () { input.value = ''; }, 0);
+    }
+  });
+  input.addEventListener('keydown', function (e) {
+    log('keydown key=' + e.key + ' keyCode=' + e.keyCode + ' isComposing=' + e.isComposing);
+  });
+  render();
+  log('ready. UA: ' + navigator.userAgent);
+})();
+</script>
+</body>
+</html>

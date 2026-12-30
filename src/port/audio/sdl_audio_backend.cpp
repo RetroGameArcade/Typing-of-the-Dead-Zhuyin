@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <vector>
@@ -137,9 +138,13 @@ void SdlAudioBackend::DestroyStream(Channel& c) {
 // 0x004A3EF0 (file part): RIFF walk, PCM data.
 bool SdlAudioBackend::Open(int ch, const std::string& path, bool streamed) {
     Channel& c = ch_[ch];
-    if (!master_ || c.pcm) return false;  // channel in use
+    if (!master_ || c.pcm) {
+        return false;  // channel in use
+    }
     std::vector<uint8_t> d;
-    if (!ReadSoundBytes(dir_,path,d)) return false;
+    if (!ReadSoundBytes(dir_,path,d)) {
+        return false;
+    }
     game::WavInfo w;
     if (!game::ParseWavHeader(d.data(), d.size(), w) || w.formatTag != 1 /* WAVE_FORMAT_PCM */) return false;
     if (w.bitsPerSample != 8 && w.bitsPerSample != 16) return false;

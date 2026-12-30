@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #ifndef _WIN32
 #include <cctype>
+#include <dirent.h>
 #include <mutex>
 #include <unordered_map>
 #endif
@@ -29,8 +31,9 @@ std::atomic<int> g_hits{ 0 };  // AssetStore's prefetch threads look overrides u
 #ifndef _WIN32
 // The game's tables use the original Windows capitalisation ("Sound\SE\COMMON\...", "Sound\Voice\..."), and Windows
 // does not care. The release ships "sound/SE", "sound/voice", "sound/bgm", so on a case-sensitive file system a path
-// that does not exist is matched component by component against the directory listing, ignoring case. Results
-// (found or not) are cached; paths that exist as written cost one stat.
+// that does not exist is matched component by component against the directory listing, ignoring case. Found
+// results are cached; paths that exist as written cost one stat. Misses are NOT cached: on the web build
+// files arrive after boot (staged download), and a cached miss would make a late file unopenable forever.
 bool EqualsNoCase(const std::string& a, const std::string& b) {
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); ++i)
@@ -55,18 +58,28 @@ std::string ResolveCase(const std::string& path) {
         fs::path next = resolved / part;
         if (!fs::exists(next, ec)) {
             found = false;
-            for (const auto& entry : fs::directory_iterator(resolved.empty() ? fs::path(".") : resolved, ec)) {
-                if (EqualsNoCase(entry.path().filename().string(), part.string())) {
-                    next = resolved / entry.path().filename();
-                    found = true;
-                    break;
+            // POSIX readdir, not std::filesystem::directory_iterator: the latter does not
+            // enumerate Emscripten MEMFS directories, so late-downloaded web files whose
+            // table capitalisation differs (Sound\BGM\*.WAV) never resolved.
+            const std::string dir = resolved.empty() ? "." : resolved.string();
+            if (DIR* d = opendir(dir.c_str())) {
+                while (const dirent* entry = readdir(d)) {
+                    if (EqualsNoCase(entry->d_name, part.string())) {
+                        next = resolved / entry->d_name;
+                        found = true;
+                        break;
+                    }
                 }
+                closedir(d);
             }
             if (!found) break;
         }
         resolved = next;
     }
-    return cache[path] = found ? resolved.string() : path;  // a miss keeps the original, so opening it fails as before
+    if (!found) {
+        return path;  // a miss keeps the original (opening fails as before) and stays uncached
+    }
+    return cache[path] = resolved.string();
 }
 #endif
 
