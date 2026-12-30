@@ -1,89 +1,35 @@
-# todi18n
+# The Typing of the Dead 繁體注音選字版
 
-**todi18n** is a native port of **The Typing of the Dead** for Windows, Linux and ARM. It plays the original game from its own data files and adds 33 typing languages and variants, from Arabic to Yorùbá, each with its own word lists and keyboard rules. The game is keyboard-only.
+> 本專案基於 [todi18n](https://github.com/todi18n/TODi18n)（The Typing of the Dead 的國際化原生移植），是加入繁體中文注音選字玩法的**非官方衍生版**。感謝 todi18n 作者與所有翻譯者（見 TRANSLATORS.md）的成果，沒有上游就沒有這個版本。
+>
+> This is an unofficial derivative of [todi18n](https://github.com/todi18n/TODi18n) that adds Traditional Chinese gameplay using your system Zhuyin IME with candidate selection. All credit for the native port goes to the upstream project.
 
-## Features
+## 玩法
 
-- **Original game modes:** Arcade, Original, Boss Mode, Drill (all 13 courses), Tutorial, VS CPU, Password Entry, Rankings and two-player keyboards.
-- **Typing languages:** 33 languages and variants, each with its own word lists, keyboard rules and glyph atlases, including right-to-left and joined scripts, Indic scripts, Chinese, Japanese and Korean (see [docs/TOD-LANGUAGES.md](docs/TOD-LANGUAGES.md)). Switch in Options > Language settings.
-- **Configuration Mode:** edit the typing word lists of every language, see how much of each language is translated, and share lists as files (see [docs](docs/tod-parity/config-mode/README.md)).
-- **Two players:** two physical keyboards, one per player; Options > Keyboard setup assigns them and shows each keyboard's layout (detected, or chosen from a filterable list).
-- **Keyboard layouts:** the on-screen keyboard shows your layout (US, German, French, Italian, Spanish, Latin American, Georgian, Romanian, Turkish, Persian, Bengali, Arabic).
-- **Controls:** keyboard only; per-key lighting on Keychron keyboards ([docs/KEYCHRON-LEDS.md](docs/KEYCHRON-LEDS.md)).
-- **Platforms:** Windows (x86 / x64), Linux x86-64, ARM (aarch64, Raspberry Pi); WASM is planned ([docs/WASM-PORT.md](docs/WASM-PORT.md)); Android (armeabi-v7a, sideloaded APK: [docs/ANDROID-INSTALL.md](docs/ANDROID-INSTALL.md); background in [docs/ANDROID-PORT.md](docs/ANDROID-PORT.md)).
+殭屍頭上出現繁體中文詞彙（日常詞、成語、台灣諧音梗、迷因，3,000 詞以上），你用**系統輸入法**組字選字：
 
-## Translate
+- 組字中不判定，**送出**的每個正確字打中一格，題目逐字消失（140ms 逐字命中節奏）。
+- 選錯字算 MISS：該次送出中錯誤字之後的字全部作廢，要重打剩餘部分。
+- RANK 從開始組字計時，含選字速度；MISS 另加罰秒。
+- 任何能送出漢字的輸入法都能玩（微軟新注音實機驗證；新酷音、倉頡、嘸蝦米等原則上相容），個人詞庫與選字習慣完整保留。
+- 同一章題目不重複；單字事件使用反應詞／動詞。
 
-Help with a language, no programming needed: open **Configuration mode** in the game, translate the word lists, press **Export** and send
-the file to [todi18n/TODi18n-translations](https://github.com/todi18n/TODi18n-translations). How: [docs/TRANSLATING.md](docs/TRANSLATING.md); thanks to
-everyone in [TRANSLATORS.md](TRANSLATORS.md).
+## 需要自備遊戲資料
 
-## Demos
+本專案**不含任何遊戲資料**。需要美版 The Typing of the Dead 安裝資料（`Tod_e.exe` 與 `cam coli evt mot pol sound tex word` 八個資料夾），放在程式旁的 `game/` 或以參數指定。遊戲資產版權屬 Sega。
 
-<table>
-<tr><td valign="top"><a href="https://vimeo.com/1255978695"><img src="docs/screenshots/demo-overview.jpg" alt="Video: ToDi18n demo"></a><br><b>ToDi18n Demo</b></td><td valign="top"><a href="https://vimeo.com/user265377246/todi18nkeychron"><img src="docs/screenshots/demo-keychron.jpg" alt="Video: ToDi18n on a Keychron C3 Pro 8K"></a><br><b>ToDi18n on a Keychron C3 Pro 8K</b></td></tr>
-</table>
+## 操作（PC 版）
 
-## Screenshots
+- 16:9 預設（真寬螢幕），**F9** 切換 16:9／21:9／32:9／4:3，**F11** 全螢幕，**F8** 切換逐字命中節奏（50／90／140／200ms）。
+- 選單與遊戲皆用鍵盤；組字時遊戲快捷鍵自動讓給輸入法，Esc 取消組字不退出。
 
-<table>
-<tr><td valign="top"><img src="docs/screenshots/config-mode-languages.png" alt="Configuration Mode: pick a language on the film strip"><br><b>Configuration Mode.</b> Choose a language, then edit, import or export its word lists.</td><td valign="top"><img src="docs/screenshots/config-mode-editor.png" alt="Configuration Mode: the dictionary editor"><br><b>Dictionary editor.</b> Word pools, genre dictionaries, quizzes and story banks, with how much of each is translated.</td></tr>
-<tr><td valign="top"><img src="docs/screenshots/language-menu.png" alt="Options &gt; Language settings"><br><b>Language settings.</b> All languages in one filterable list (Options &gt; Language settings).</td><td valign="top"><img src="docs/screenshots/tutorial-german.png" alt="Tutorial in German with the German keyboard"><br><b>Tutorial in German.</b> The lesson text is translated and the on-screen keyboard follows your layout (here QWERTZ).</td></tr>
-<tr><td valign="top"><img src="docs/screenshots/keyboard-setup.png" alt="Keyboard setup"><br><b>Keyboard setup.</b> Each player's keyboard and layout (detected or chosen); the choice is remembered.</td><td></td></tr>
-</table>
+## 網頁版
 
-## Typing languages and the generated `lang/` atlases
+引擎可編譯為 WebAssembly 在瀏覽器執行（PC／Android／iOS／macOS），含 JS IME 橋接（Gboard 注音、↵=Enter、選單 ⌫=Esc、滑動選單）、Opus 聲音壓縮按需解碼、BGM 檔案到達自動補播。建置與部署說明見 `web/`（自備遊戲資料自行部署；公開部署請注意遊戲資料散布問題）。
 
-> **Developers: the glyph atlases in [`lang/`](lang/README.md) (`*.atlas`, `names.map`) are generated files.** After changing a language
-> profile, a font or the characters allowed in record names, rebuild them with `tools/import_typing_language.py` and
-> `tools/build_name_atlas.py`. **How: [`lang/README.md`](lang/README.md)** (requirements, fonts, commands, checks).
+## 授權與致謝
 
-## Game data
-
-todi18n contains no game data. It needs an unmodified installation of **The Typing of the Dead** (US release, `Tod_e.exe`, with the folders
-`cam coli evt mot pol sound tex word`). Pass that folder as the game directory (`todi18n <game dir>`); the executable is read for its tables
-and is not run. The game's data stays untouched.
-
-**Windows installer:** `todi18n.msi` installs the port next to an existing game folder, verifies the original files, builds the bank and keeps the
-user's data in `%APPDATA%\todi18n`; it also installs silently (`msiexec /i todi18n.msi /qn GAMEDIR=...`). Details: [docs/PACKAGING.md](docs/PACKAGING.md).
-
-**Linux package:** `sudo apt install ./todi18n_0.3.0_amd64.deb`, then `todi18n`: the first start asks for the game folder, verifies it and prepares your data
-in `~/.local/share/todi18n`. Details: [docs/PACKAGING.md](docs/PACKAGING.md#linux-the-deb-package).
-
-Everything the port reads lives in one gitignored folder, `game/` in the repository, and nowhere else: the original files (copied, never
-modified), `typing_reference.bank` (generated from them by `tools/import_typing_reference.py`, byte-identical on every run) and the generated
-translated voice lines in `game/voice/<language>/`. `tools/setup_game_data.sh PRISTINE_TOD_DIR [VOICE_DIR_DE]` fills it; run from the repository
-the port finds `game/Tod_e.exe` by itself.
-
-## Controls
-
-Typing gameplay uses the keyboard to enter the displayed words. The controls below cover shared menus.
-
-| Action | Default control |
-| --- | --- |
-| Confirm / start | Enter |
-| Skip ending credits | Enter |
-| Pause / resume | Esc (F9 on Android) |
-| Navigate menus | Arrow keys |
-| Back | Esc or Backspace |
-| Fullscreen on / off | F11 or Alt+Enter |
-| Quit | Main menu **Exit** or close the window |
-
-## Display
-
-There is no graphics settings page. The window opens at 2x (1280x960); press **F11** or **Alt+Enter** to switch between the window and fullscreen. The renderer is chosen automatically: Direct3D 11 on Windows; elsewhere SDL GPU (Vulkan) when this machine can present through it, otherwise OpenGL ES 2.0 (Raspberry Pi). The startup log names the choice. `--fullscreen`, `--width`, `--height` and `--renderer d3d11|sdlgpu|gles2` on the command line override the defaults. Volumes are set under **Options > Sound settings**.
-
-## Development
-
-todi18n uses C++20 and SDL3. It renders with Direct3D 11 on Windows and picks SDL GPU or OpenGL ES 2.0 elsewhere (`--renderer d3d11|sdlgpu|gles2` forces one).
-
-- [Build and test guide](docs/DEVELOPMENT.md)
-
-## License and credits
-
-todi18n is an independent fan project. **The Typing of the Dead** and its original game assets belong to Sega.
-
-Original project code is available under the [MIT license](LICENSE). Game assets and other third-party material retain their respective licenses and copyright notices
-(see [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)).
-
-Built with [SDL](https://github.com/libsdl-org/SDL) (zlib license).
+- 程式碼：MIT License（見 LICENSE），衍生自 todi18n，保留上游版權聲明。
+- 第三方材料：見 THIRD_PARTY_NOTICES.txt；SDL 為 zlib 授權。
+- The Typing of the Dead 與其遊戲資產屬 Sega，本專案為非官方粉絲作品。
+- 字形圖集使用 Noto Sans CJK TC（OFL 授權）。
