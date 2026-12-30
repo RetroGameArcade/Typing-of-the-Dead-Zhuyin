@@ -40,7 +40,7 @@ enum class Key : uint8_t { Unknown, Escape, Enter, Space, Left, Right, Up, Down,
 struct Event {
     // Focus: the application was activated / deactivated (active). Windows: WM_ACTIVATEAPP, the message the original's
     // window callback 0x0049E780 reacts to; elsewhere SDL's window focus events. Only sent on a change.
-    enum class Type : uint8_t { Quit, KeyDown, KeyUp, Focus, Text };
+    enum class Type : uint8_t { Quit, KeyDown, KeyUp, Focus, Text, Editing };
     Type type = Type::Quit;
     bool active = true;    // Focus
     Key key = Key::Unknown;
@@ -50,7 +50,12 @@ struct Event {
                            // 0 if it is not printable ASCII; typing mode's KEYBOARD TYPE: SYSTEM
     char32_t layoutCodepoint = 0; // KeyDown / KeyUp: the same key as a Unicode code point when it is not ASCII (a-umlaut), else 0
     uint32_t keyboardId = 0; // Physical keyboard identity; zero is a merged/virtual device.
-    std::string text;      // Text: committed UTF-8 text, ordered as supplied by SDL
+    std::string text;      // Text: committed UTF-8 text, ordered as supplied by SDL. Editing: the IME composition
+                           // string (UTF-8, empty when composition ends); never judged, only "composing" state.
+    int editStart = 0;     // Editing: cursor position within the composition, in code points (SDL's start)
+    int editLength = 0;    // Editing: selection length in code points (SDL's length)
+    double composeSeconds = 0.0;  // Text (web IME bridge): composition duration measured by the page from the
+                                  // segment's first input activity to commit; 0 = no record (engine clock/fallback)
     bool shift = false, repeat = false, alt = false;
     bool altGr = false;  // KeyDown / KeyUp: AltGr (ISO level 3, right Alt) is held
 };
@@ -86,6 +91,9 @@ public:
     // A window close request returns Type::Quit.
     bool PollEvent(Event* e);
     void SetTextInput(bool enabled);
+    // Where the IME composition / candidate window should appear: a rectangle in window (client) coordinates,
+    // cursor at its left edge. No-op without a window. Call while text input is on; safe to call every frame.
+    void SetTextInputArea(int x, int y, int w, int h);
     // The system's file dialogs (SDL's open / save dialogs; asynchronous, the answer arrives on another thread). StartFileDialog returns false
     // when no dialog can be shown. PollFileDialog is true once when the dialog is finished: status 0 = a file was chosen (`path`), 1 = cancelled,
     // 2 = the platform has no dialog (no portal / desktop) or it failed.

@@ -5,6 +5,7 @@
 #include "typing_vscpu_driver.h"
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <set>
@@ -372,6 +373,8 @@ struct World::Impl : public EventHost, public CrtRand::Observer {
     TypingDrillUi typingDrill;
     TypingDrillGameState typingDrillGame;
     std::string typingCharacters;
+    std::vector<TypingImeCommitItem> typingCommit;  // queued IME commits (player 1, ime_commit languages)
+    std::vector<std::string> imeWordLog;  // per-word IME grade lines for the host log (DrainImeWordLog)
     bool CanTypeCutsceneSkip() const;
     bool typingCancel = false;
     std::map<std::pair<uint32_t,uint32_t>,std::array<float,2>> typingPositions;
@@ -431,6 +434,7 @@ struct World::Impl : public EventHost, public CrtRand::Observer {
     } typingHud;
     TypingModeController typing2;
     std::string typingCharacters2;
+    std::vector<TypingImeCommitItem> typingCommit2;  // always empty (P2 has no IME); kept so SwapTypingPlayer stays symmetric
     bool typingCancel2 = false, typingWasReady2 = false;
     decltype(typingPositions) typingPositions2;
     decltype(typingCachedTargets) typingCachedTargets2;

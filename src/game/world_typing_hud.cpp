@@ -52,6 +52,10 @@ unsigned char GlyphShape(unsigned char c) {
 }
 
 LetterSize Letter(unsigned char c) {
+    // IME commit (zh-TW): one placeholder cell per hanzi. The cell is 2.0 wide so its span (width * .75 poster
+    // units) is 1.5, about the glyph's natural width (rect 66px at fontSize 56, kGlyphEm 1.5: 1.77 units, under
+    // the 2.5x-span cap in GlyphText); the poster width then counts hanzi, not placeholder letters.
+    if (!gPlainAscii && TypingLanguageImeCommit()) return c == ' ' ? LetterSize{.4f, 0} : LetterSize{2.f, 0};
     if (const auto* atlas = TypingLanguageAtlas(); atlas && !atlas->referenceOnly && !gPlainAscii)
         return c == ' ' ? LetterSize{.4f, 0} : LetterSize{.9f, 0};  // one cell per code point
     c = GlyphShape(c);
@@ -282,6 +286,8 @@ void GlyphText(World::Impl& w, Poster p, std::string_view text, size_t progress,
                 end = std::min(end, text.size());
                 while (end > start && text[end - 1] == ' ') --end;  // the gap between words is not part of the akshara
                 if (start >= end) continue;
+                // IME commit: a hanzi already committed disappears (progress counts hanzi, one cell each).
+                if (TypingLanguageImeCommit() && end <= progress) continue;
                 float left, right;
                 span(start, end, left, right);
                 emit(aksharas[i].glyph, left, right - left);
@@ -869,11 +875,16 @@ void DrawWord(World::Impl& w, const WordVisual& word, bool compact) {
     if (compact && !word.partner) p.y += (w.typingPlayer ? -1.f : 1.f) * 1.8f;
     const WordRecordScope recordScope(word.record);
     const bool twoRows = word.partner || (compact && word.text.size() > 1);
+    // IME commit: the hanzi line is the typed line (no Latin placeholder row); committed hanzi disappear.
+    // A word without spans (English fallback bank) keeps the ordinary two-line poster.
+    const bool ime = TypingLanguageImeCommit() && !TypingLanguageAksharas(word.text, word.record).empty();
     const size_t firstDraw = w.draws.size();
     unsigned selectedPlayers = word.selected ? 1u << w.typingPlayer : 0u;
     if (word.partner && word.partner->selected) selectedPlayers |= 2u;
-    Frame(w, p, selectedPlayers, word.partner ? 3 : twoRows ? 2 : 1, word.frameColor, word.pointerScale);
-    if (word.partner) {
+    Frame(w, p, selectedPlayers, ime ? 1 : word.partner ? 3 : twoRows ? 2 : 1, word.frameColor, word.pointerScale);
+    if (ime) {
+        Text(w, p, word.text, word.progress, p.y - p.scale * .45f, true, 1, true, word.source, word.alpha);
+    } else if (word.partner) {
         // Two players: the yellow reference line (never changes), then player 1's line and player 2's line. A typed
         // letter disappears from its owner's line only; the word belongs to whoever typed its first letter.
         const float s = p.scale;
@@ -1177,8 +1188,8 @@ void TypingRollLine(World::Impl& w, std::string_view text, float screenX, float 
     Poster p{(screenX - 320.f) / unit, 0, -40.f, scale, int(text.size())};
     const float yellow = (w.projCenter[1] - screenY) / unit + yOffset, white = yellow - rowGap / unit;
     const size_t first = w.draws.size();
-    Text(w, p, text, 0, yellow, true, 1, true);
-    Text(w, p, text, progress, white, false, 1, true);
+    Text(w, p, text, TypingLanguageImeCommit() ? progress : 0, yellow, true, 1, true);
+    if (!TypingLanguageImeCommit()) Text(w, p, text, progress, white, false, 1, true);  // no Latin line under IME commit
     for (size_t i = first; i < w.draws.size(); ++i) {
         w.draws[i].fn = 0x004AF870;
         w.draws[i].light.intensity = 1.0f;

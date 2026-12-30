@@ -7,6 +7,7 @@
 #include <vector>
 #include <array>
 #include <functional>
+#include <unordered_map>
 #include "game/typing_rules.h"
 #include "game/typing_words.h"
 #include "game/typing_profile.h"
@@ -44,6 +45,15 @@ struct TypingCompletion {
     TypingRank rank = TypingRank::Unranked;
     bool lifeReward = false;
     TypingRank visualRank = TypingRank::Unranked;
+    // IME-commit completions only (imeCharacters > 0): the word as committed
+    // hanzi (UTF-8) and the composition seconds accumulated against it, for
+    // the calibration log. imeSeconds == 0 means no composition record (the
+    // grade fell back to the original post-lock clock).
+    std::string imeWord;
+    double imeSeconds = 0.0;
+    size_t imeCharacters = 0;
+    unsigned imeMisses = 0;        // MISSes judged against this word
+    double imeRankSeconds = 0.0;   // imeSeconds + kTypingImeMissPenaltySeconds * imeMisses
 };
 
 struct TypingStats {
@@ -73,6 +83,17 @@ public:
     bool retireTarget(uint32_t serial, uint32_t token); // true if the partner had it selected
     void update(double seconds, bool ready);
     std::vector<TypingCompletion> typeCharacters(std::string_view characters, bool ready = true);
+    // IME-commit entry (ime_commit languages, zh-TW Zhuyin): each code point is one committed character, judged
+    // against the glyph of the span covering the current cell (one placeholder cell per hanzi, so progress counts
+    // hanzi). Locking / miss / completion / scoring are typeCharacters'; differences: a first character that
+    // matches no available word counts an error and breaks the perfect streak (a wrong candidate is a miss), there
+    // is no ASCII-spelling step, the rest of a commit segment after its first wrong character is void (one MISS,
+    // retype the remainder), and the word grade uses accumulated composition time when recorded
+    // (TypingRankForImeComposition) instead of the post-lock clock. U+001B cancels the selection, as 0x1B does
+    // above. Automatic typing (items, acid, autotype) keeps using typeCharacters, whose behaviour is unchanged.
+    std::vector<TypingCompletion> typeCodepoints(const std::vector<TypingImeCommitItem>& items, bool ready = true);
+    // One call = one commit segment with no composition record (tests, simple callers).
+    std::vector<TypingCompletion> typeCodepoints(std::u32string_view codepoints, bool ready = true);
     // expected is zero for a first key that matches none of the available words.
     void setKeyObserver(std::function<void(unsigned char,bool)> observer) {keyObserver_=std::move(observer);}
     void cancelSelection();
@@ -89,7 +110,10 @@ public:
     // gauge only in Accuracy2. The perfect-word streak remains independent.
     void setPerfectLifeGauge(bool enabled, uint64_t threshold = 400);
     void setDynamicRank(int rank) { dynamicRank_ = rank; }
-    void setChapter(int chapter) { chapter_ = chapter; }
+    void setChapter(int chapter) {
+        if (chapter != chapter_) { chapterUsedWords_.clear(); chapterUsedCounter_ = 0; }
+        chapter_ = chapter;
+    }
     void setDifficulty(TypingDifficulty difficulty) { difficulty_ = difficulty; }
     // [0x005E569C] of 0x004AD5E0, the factor FUN_004B0280 applies to the word selector.
     void setWordScale(float scale) { wordScale_ = scale; }
@@ -172,6 +196,8 @@ private:
         uint32_t selectedFrames = 0;
         double frameRemainder = 0;
         bool hadMistake = false;
+        double imeSeconds = 0.0;  // composition seconds accumulated against this word (ime_commit grade clock)
+        unsigned imeMisses = 0;   // MISSes against this word (grade penalty seconds)
         uint8_t asciiStep = 0;  // keys of a language letter's ASCII spelling typed so far (ae for a-umlaut)
     };
     std::vector<Entry> entries_;
@@ -220,6 +246,20 @@ private:
     size_t originalGenreIndex_ = 0;
     uint32_t reactionStart_ = 0;
     bool reactionArmed_ = false, frameMistake_ = false;
+    // IME segment state: the segment voided by its first wrong character (its
+    // remaining items are skipped wherever they arrive), composition seconds
+    // not yet attributed to a locked word, and the wrapper's segment counter.
+    uint64_t imeVoidedSegment_ = 0;
+    double imePendingSeconds_ = 0.0;
+    unsigned imePendingMisses_ = 0;  // wrong first characters before any lock, attributed on lock
+    // Same-chapter no-repeat (ime_commit languages): word identity -> the
+    // order it was assigned this chapter, for the oldest-first fallback.
+    std::unordered_map<std::string, uint64_t> chapterUsedWords_;
+    uint64_t chapterUsedCounter_ = 0;
+    uint64_t imeSegmentCounter_ = 0;
+    // One judged character: ime=false is a typed cell character, ime=true a committed code point.
+    // Returns true when the character was a mistake (ime segment voiding).
+    bool typeStep(bool ime, char typed, char32_t codepoint, std::vector<TypingCompletion>& completed);
     uint32_t nextRandom();
     const TypingWordRecord& assignWord(const TypingTarget& target, const std::vector<Entry>& retained);
     int randomWordIndex(int count, int first = 0);

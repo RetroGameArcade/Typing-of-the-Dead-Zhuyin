@@ -31,6 +31,7 @@ struct Language {
     std::map<const char*, std::pair<std::string_view, std::vector<TypingAkshara>>> aksharasAt;   // by record: text storage -> {text, glyphs}
     std::map<std::string_view, std::vector<int>> forms;
     bool telex = false;                   // `telex 1`: the typed line is Telex (Vietnamese), see DictionaryTelex
+    bool imeCommit = false;               // `ime_commit 1`: judged by IME-committed code points (zh-TW Zhuyin)
     std::map<char32_t, int> symbolGlyph;  // LANG.map: code point -> glyph of the atlas
     std::map<int, char32_t> glyphSymbol;
     // Run-time shaping of words the importer did not shape (user edits): font file, language tag, cluster rules (shape_* lines)
@@ -94,6 +95,7 @@ bool Parse(Language& l, const std::string& code, const std::string& langText) {
         }
         else if (key == "reference_only") { l.atlas.referenceOnly = true; }
         else if (key == "telex") { l.telex = true; }
+        else if (key == "ime_commit") { int on = 1; ls >> on; l.imeCommit = on != 0; }
         else if (key == "glyphcell") { unsigned cell; int glyph; if (ls >> cell >> glyph) l.cellGlyphs[char(cell)] = glyph; }
         else if (key == "editor_delete") { unsigned cp; if (ls >> std::hex >> cp && cp > 32) l.editorDelete = cp; }
         else if (key == "editor_reset") { unsigned cp; if (ls >> std::hex >> cp && cp > 32) l.editorReset = cp; }
@@ -335,6 +337,8 @@ int TypingLanguageSymbolGlyph(char32_t cp) {
 bool TypingLanguageHasSymbolMap() { return !g_lang.symbolGlyph.empty(); }
 
 bool TypingLanguageTelex() { return g_lang.telex; }
+
+bool TypingLanguageImeCommit() { return g_lang.imeCommit; }
 
 std::vector<char32_t> TypingLanguageSymbolList() {
     std::vector<char32_t> out;

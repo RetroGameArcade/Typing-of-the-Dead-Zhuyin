@@ -1,6 +1,10 @@
 #include <cstdlib>
+#include <deque>
 #include <mutex>
 #include "platform.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include <SDL3/SDL.h>
 #ifdef __ANDROID__
@@ -266,7 +270,17 @@ Renderer ChooseRenderer(std::string* reason) {
 
 Renderer Platform::SelectedRenderer() const { return impl_->selected; }
 
-Platform::Platform() : impl_(std::make_unique<Impl>()) {}
+Platform::Platform() : impl_(std::make_unique<Impl>()) {
+    // The game renders the IME composition string itself, so SDL must deliver
+    // SDL_EVENT_TEXT_EDITING: with the default hint ("none", native IME UI)
+    // SDL sends no editing events at all, which silently disabled the
+    // ime_commit RANK composition clock. "composition" only: the candidate
+    // window stays the native UI. The hint must be set before SDL is
+    // initialized, hence here rather than in Init (audio may init first).
+    // Non-ime languages are unaffected in judging; any composition they
+    // produce is drawn by the game the same way (play.cpp).
+    SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+}
 
 Platform::~Platform() {
 #ifdef _WIN32
@@ -305,7 +319,14 @@ bool Platform::Init(const Options& o, std::string* error) {
     }
     m.window = SDL_CreateWindow(o.title.c_str(), o.width, o.height,
                                 (o.resizable ? SDL_WINDOW_RESIZABLE : 0) | (o.hidden ? SDL_WINDOW_HIDDEN : 0) |
-                                    (m.opt.gles ? SDL_WINDOW_OPENGL : 0));
+                                    (m.opt.gles ? SDL_WINDOW_OPENGL : 0)
+#ifdef __EMSCRIPTEN__
+                                    // Canvas backing at device pixels: without this the
+                                    // browser upscales a CSS-sized framebuffer (412x232 on
+                                    // a Pixel) and textures look smeared on hiDPI phones.
+                                    | SDL_WINDOW_HIGH_PIXEL_DENSITY
+#endif
+    );
     if (!m.window) {
         if (error) *error = std::string("SDL_CreateWindow: ") + SDL_GetError();
         return false;
@@ -360,8 +381,77 @@ bool Platform::ShowWindow(std::string* error) {
     return shown;
 }
 
+namespace {
+// Events injected from outside SDL. On the web, SDL3's Emscripten backend
+// has no IME composition support, so the page's JS bridge
+// (web/site/ime-bridge.js) forwards browser composition events here as
+// synthetic Editing/Text events; play.cpp then runs the exact Windows
+// judgment and RANK-clock paths.
+std::deque<Event>& InjectedEvents() {
+    static std::deque<Event> queue;
+    return queue;
+}
+std::mutex& InjectedMutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+void InjectEvent(Event::Type type, const char* text, double composeSeconds = 0.0) {
+    Event e;
+    e.type = type;
+    e.text = text ? text : "";
+    e.composeSeconds = composeSeconds;
+    std::lock_guard<std::mutex> lock(InjectedMutex());
+    InjectedEvents().push_back(std::move(e));
+}
+}  // namespace
+
+#ifdef __EMSCRIPTEN__
+extern "C" {
+// Called from ime-bridge.js (compositionupdate / compositionend /
+// input fallback). Keep these names in sync with the bridge and with
+// EXPORTED_FUNCTIONS in the web build script.
+EMSCRIPTEN_KEEPALIVE void tod_web_ime_editing(const char* text) {
+    InjectEvent(Event::Type::Editing, text);
+}
+EMSCRIPTEN_KEEPALIVE void tod_web_ime_commit(const char* text) {
+    InjectEvent(Event::Type::Text, text);
+}
+// Commit with the page-measured composition duration (ms). Android
+// Gboard's composition events are unreliable (empty update data, or
+// start/update/end batched at commit time), so the engine's
+// first-non-empty-Editing clock reads ~0 and RANK is always A. The
+// bridge timestamps the segment's first input activity instead and
+// passes the elapsed time here; play.cpp prefers it over its clock.
+EMSCRIPTEN_KEEPALIVE void tod_web_ime_commit_timed(const char* text, int composeMs) {
+    InjectEvent(Event::Type::Text, text, composeMs > 0 ? composeMs / 1000.0 : 0.0);
+}
+EMSCRIPTEN_KEEPALIVE void tod_web_ime_cancel(const char*) {
+    // Composition cancelled (Escape): clear it; play.cpp discards the
+    // segment's RANK-clock time when no commit follows.
+    InjectEvent(Event::Type::Editing, "");
+}
+EMSCRIPTEN_KEEPALIVE void tod_web_ime_backspace(const char*) {
+    Event e;
+    e.type = Event::Type::KeyDown;
+    e.key = Key::Backspace;
+    std::lock_guard<std::mutex> lock(InjectedMutex());
+    InjectedEvents().push_back(e);
+    e.type = Event::Type::KeyUp;
+    InjectedEvents().push_back(e);
+}
+}  // extern "C"
+#endif
+
 bool Platform::PollEvent(Event* e) {
     Impl& m = *impl_;
+    {
+        std::lock_guard<std::mutex> lock(InjectedMutex());
+        if (!InjectedEvents().empty()) {
+            *e = std::move(InjectedEvents().front());
+            InjectedEvents().pop_front();
+            return true;
+        }
+    }
     if (!m.sdlVideo) return false;
     SDL_Event ev;
     auto focusChange = [&] {
@@ -440,6 +530,12 @@ bool Platform::PollEvent(Event* e) {
             e->type = Event::Type::Text;
             e->text = ev.text.text ? ev.text.text : "";
             return true;
+        case SDL_EVENT_TEXT_EDITING:
+            e->type = Event::Type::Editing;
+            e->text = ev.edit.text ? ev.edit.text : "";
+            e->editStart = ev.edit.start;
+            e->editLength = ev.edit.length;
+            return true;
         default:
             continue;
         }
@@ -484,6 +580,11 @@ bool Platform::PollFileDialog(int* status, std::string* path) {
 }
 
 void Platform::SetTextInput(bool enabled) {
+#ifdef __EMSCRIPTEN__
+    // The JS bridge owns the real <input> the browser IME attaches to;
+    // SDL's own text input on Emscripten only yields keypress text.
+    EM_ASM({ if (window.TodIme) TodIme.setEnabled($0); }, enabled ? 1 : 0);
+#endif
     if (!impl_->window) return;
     const bool active = SDL_TextInputActive(impl_->window);
     if (enabled && !active) {
@@ -493,6 +594,12 @@ void Platform::SetTextInput(bool enabled) {
 #endif
     }
     else if (!enabled && active) SDL_StopTextInput(impl_->window);
+}
+
+void Platform::SetTextInputArea(int x, int y, int w, int h) {
+    if (!impl_->window) return;
+    const SDL_Rect rect{x, y, w, h};  // window coordinates; cursor offset 0 = left edge of the rect
+    SDL_SetTextInputArea(impl_->window, &rect, 0);
 }
 
 int Platform::KeyboardCount() const {

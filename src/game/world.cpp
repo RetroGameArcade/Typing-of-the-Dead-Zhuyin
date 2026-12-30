@@ -1839,6 +1839,7 @@ void World::SetInput(int player, const WorldInput& in) {
     if (player < 0 || player > 1) return;
     if (in.typingCancel) PortTypingInput({},true,player);
     if (!in.typingText.empty()) PortTypingInput(in.typingText,false,player);
+    if (!in.typingCommit.empty()) PortTypingCommitInput(in.typingCommit,player);
     if (!in.typingText.empty() && impl_->cfg.portTyping && impl_->cfg.eventMode == 8) impl_->tutorial.typed += in.typingText;
     if (impl_->cfg.portTyping && impl_->cfg.eventMode == 8) impl_->tutorial.mods = in.typingMods;
     if (static const bool trace = std::getenv("TOD_TUT_TRACE") != nullptr; trace) {  // debug: Shift state reaching the tutorial

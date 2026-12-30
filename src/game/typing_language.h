@@ -73,6 +73,10 @@ char32_t TypingLanguageGlyphSymbol(int glyph);
 bool TypingLanguageHasSymbolMap();
 // True if the active language is typed in Telex (Vietnamese: the `.lang` line `telex 1`).
 bool TypingLanguageTelex();
+// True if the active language is typed by IME commit (zh-TW Zhuyin: the `.lang` line `ime_commit 1`). The words are
+// one placeholder cell per hanzi with a glyph span per cell; the committed code point is judged against the span's
+// glyph (TypingLanguageGlyphSymbol), not against the cell. False for English and every other language.
+bool TypingLanguageImeCommit();
 // Every character the active symbol map has a glyph for, in code point order (kana first, then hanzi): what the editor's symbol picker offers.
 std::vector<char32_t> TypingLanguageSymbolList();
 // Applies the `language=` line of the typing settings file (<save>.typing.ini); missing file or line: English.

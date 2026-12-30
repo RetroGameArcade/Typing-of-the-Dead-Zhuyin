@@ -38,6 +38,7 @@
 #include <tuple>
 #include <cmath>
 #include <map>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -94,6 +95,7 @@
 #include "assets/asset_override.h"
 #include "game/stage.h"
 #include "game/typing_language.h"
+#include "game/ime_commit_pacer.h"
 #include "game/typing_dictionary.h"
 #include "render/png_read.h"
 #include "game/key_layout.h"
@@ -129,6 +131,7 @@ char TypingCharacterFor(const platform::Event& ev, game::TypingKeyboard keyboard
     // layout is, the key in the place of the US "[" counts as "[". The laptop on screen carries the layout's own labels (key_layout.h).
     if (positional && isoKey && ev.scanCode == 100) return char(game::kIsoKeyChar);  // the extra ISO key (left of Z) is a key of its own in the lessons
     if (positional) return game::TypingKeyCharacter(ev.scanCode, ev.shift, game::TypingKeyboard::US);
+    if (game::TypingLanguageImeCommit()) return 0;  // IME commit only: no key (numpad included) types a character
     if (game::TypingLanguageActive()) {
         // A language with letters of its own is typed on the OS layout through SDL's text input (dead keys compose
         // there): only the numpad is read from the keys.
@@ -336,6 +339,58 @@ std::vector<game::SpriteDef> WorldSprites(const game::WorldHud& h, bool includeT
     return out;
 }
 
+// IME diagnostics (ime_commit languages): Editing / Text events and how each commit was routed, appended to
+// todi18n-ime.log beside the executable. The file is truncated on the first line of a run and capped; it is
+// only created when an IME event actually happens. TOD_IME_LOG=0 disables it.
+std::string g_imeLogPath;
+void ImeLogInit(std::string path) { g_imeLogPath = std::move(path); }
+void ImeLog(const char* fmt, ...) {
+    static const bool enabled = [] { const char* v = std::getenv("TOD_IME_LOG"); return !v || std::string_view(v) != "0"; }();
+    static FILE* file = nullptr;
+    static int lines = 0;
+    static const auto start = std::chrono::steady_clock::now();
+    if (!enabled || g_imeLogPath.empty() || lines >= 20000) return;
+    if (!file) {
+        file = std::fopen(g_imeLogPath.c_str(), "w");
+        if (!file) { lines = 20000; return; }
+        std::fprintf(file, "todi18n IME log (TOD_IME_LOG=0 disables)\n");
+    }
+    char buf[1024];
+    va_list ap; va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - start).count();
+    std::fprintf(file, "[%lld.%03lld] %s\n", ms / 1000, ms % 1000, buf);
+    std::fflush(file);
+    if (++lines == 20000) std::fprintf(file, "[log capped at 20000 lines]\n"), std::fflush(file);
+}
+std::string ImeCodepoints(std::u32string_view cps) {
+    std::string out;
+    char buf[16];
+    for (char32_t cp : cps) { std::snprintf(buf, sizeof(buf), "%sU+%04X", out.empty() ? "" : " ", unsigned(cp)); out += buf; }
+    return out;
+}
+// Per-character hit pacing for multi-character IME commits: the first
+// character judges immediately, each following one after this interval, so a
+// commit like 醫院 lands as two rapid hits instead of one. Default 140 ms
+// (the user's pick for hit feel); TOD_IME_PACE_MS overrides (the test
+// package's start-50/90/140/200ms.bat); F8 cycles 50/90/140/200 in game.
+// 0 disables pacing (old same-frame behaviour).
+int ImePaceMsFromEnv() {
+    const char* v = std::getenv("TOD_IME_PACE_MS");
+    if (!v || !*v) return 140;
+    char* end = nullptr;
+    const long ms = std::strtol(v, &end, 10);
+    if (end == v) return 140;
+    return int(std::clamp(ms, 0L, 1000L));
+}
+long long ImeNowMs() {
+    static const auto start = std::chrono::steady_clock::now();
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - start).count();
+}
+
 }  // namespace
 
 // Without a game directory argument (e.g. started by double-click): the project folder is found by walking up from
@@ -414,6 +469,7 @@ int main(int argc, char** argv) {
     AndroidRedirectLog();
 #endif
     fprintf(stderr, "todi18n %s (build %s)\n", kReleaseVersion, kBuildName);
+    ImeLogInit((ExecutableDir(argv[0]) / "todi18n-ime.log").string());
 #ifdef __ANDROID__
     {   // Android: game data in the external files dir (adb push), saves and settings in the internal storage, found through the .deb's per-user ini
         const char* ext = SDL_GetAndroidExternalStoragePath();
@@ -684,13 +740,17 @@ int main(int argc, char** argv) {
     bool sizeGiven = false;
     for (int k = firstOpt; k < argc; ++k) sizeGiven = sizeGiven || std::string(argv[k]) == "--width" || std::string(argv[k]) == "--height";
     if (screenshot.empty() || !settingsOverride.empty()) volumes.Load(settingsPath);
+    if (const char* vp = std::getenv("TOD_VIEWPORT"); vp && *vp)  // test override: 0=4:3 1=16:9 2=21:9 3=32:9
+        volumes.display.viewport = std::clamp(std::atoi(vp), 0, 3);
+    ImeLog("viewport setting=%d (0=4:3 1=16:9 2=21:9 3=32:9, F9 cycles)", volumes.display.viewport);
     if (fullscreenArg) volumes.display.fullscreen = true;
     bool rendererGiven = false;
     for (int k = firstOpt; k < argc; ++k) rendererGiven |= std::string(argv[k]) == "--renderer";
     const bool explicitRuntimeRenderer = rendererGiven;
-    if (screenshot.empty() && !sizeGiven) {  // the window opens at 2x
+    if (screenshot.empty() && !sizeGiven) {  // the window opens at 2x wide, height following the viewport aspect
         width = 640 * volumes.display.windowScale;
-        height = 480 * volumes.display.windowScale;
+        const float aspect = play::DisplayViewportAspect(volumes.display.viewport, width, 480 * volumes.display.windowScale);
+        height = int(std::lround(width / aspect));
     }
     static port::AssetStore assets;
     static port::ModelRenderer renderer;
@@ -820,6 +880,24 @@ int main(int argc, char** argv) {
     // one frame OR their button edges.
     game::WorldInput in[2];
     std::string typingKeys[2];
+    // IME-committed code points for player 1 (ime_commit languages; U+001B = cancel), paced so a
+    // multi-character commit lands as rapid per-character hits (game/ime_commit_pacer.h).
+    game::ImeCommitPacer typingCommit{ImePaceMsFromEnv()};
+    bool imeComposing = false;    // an Editing event with a non-empty composition is outstanding
+    std::string imeCompositionText;  // current composition string, drawn by the game (SDL hint composition)
+    bool imeEditingSeen = false;     // any Editing event this session (insurance against silent fallback)
+    bool imeNoEditingWarned = false;
+    // Composition clock for the RANK grade: start of the current composition
+    // segment (first Editing with text), and a just-finished segment's
+    // duration held briefly in case Editing-empty arrives before the commit.
+    long long imeComposeStartMs = -1;
+    double imeComposeStashSeconds = 0.0;
+    long long imeComposeStashMs = -1;
+    // The segment released this frame and P1's error count before the step:
+    // if the released character was wrong, the segment's queued rest is void.
+    uint64_t imeReleasedSegment = 0;
+    uint64_t imeErrorsBeforeStep = 0;
+    int imeArea[4] = {-1, -1, -1, -1};
     uint8_t shiftMods = 0, sentShiftMods = 0;  // physical Shift state for the tutorial's Shift pages
     bool typingCancel[2] = {};
     uint8_t typingItems[2] = {};
@@ -915,7 +993,7 @@ int main(int argc, char** argv) {
     const bool headless = !screenshot.empty();
     platform::Platform plat;
     platform::Options po;
-    po.title = std::string("todi18n") + " - " + kReleaseVersion;
+    po.title = "The Typing of the Dead 繁體注音選字版";  // UTF-8; SDL window title (taskbar / Alt-Tab)
     po.width = width;
     po.height = height;
     po.window = !headless;
@@ -1387,7 +1465,33 @@ int main(int argc, char** argv) {
             }
             // No text input in the position-based lessons: they ignore text events, and an input method (ibus / XIM on a real X session) takes
             // dead keys such as the German ´ for itself, so the lesson never sees the key.
-            plat.SetTextInput(active && (world.LanguageSettingsScreen() || world.KeyboardLayoutListActive() || ((typingInput || drillInput) && world.PortTypingNameActive()) || ((typingInput || drillInput) && game::TypingLanguageActive() && !(world.PortTutorialActive() && !world.PortTutorialFreeWords()))));
+            const bool textInputOn = active && (world.LanguageSettingsScreen() || world.KeyboardLayoutListActive() || ((typingInput || drillInput) && world.PortTypingNameActive()) || ((typingInput || drillInput) && game::TypingLanguageActive() && !(world.PortTutorialActive() && !world.PortTutorialFreeWords())));
+            plat.SetTextInput(textInputOn);
+            if (!textInputOn || !game::TypingLanguageImeCommit()) {
+                imeComposing = false;
+                imeComposeStartMs = -1;
+                imeComposeStashMs = -1;
+            }
+            if (!textInputOn) imeCompositionText.clear();
+            if (textInputOn && game::TypingLanguageImeCommit() && (typingInput || drillInput) && !world.PortTypingNameActive()) {
+                // Candidate window anchor: fixed, centred below the middle of the game image, clear of the word
+                // posters around the enemies. Window (client) coordinates, computed inside the presented image
+                // rectangle so wide viewports (16:9/21:9/32:9, letterboxed in a taller window) keep the anchor
+                // under the composition string (drawn at 316/480 of the image height) instead of in the bars.
+                int clientW = 0, clientH = 0;
+                plat.ClientSize(&clientW, &clientH);
+                if (clientW > 0 && clientH > 0) {
+                    const auto image = play::DisplayImageRect(clientW, clientH, viewportAspect,
+                                                              volumes.display.stretch, volumes.display.integerScale);
+                    const int w = std::min(560, image.w / 2), h = 48;
+                    const int x = image.x + (image.w - w) / 2, y = image.y + int(image.h * 0.78f);
+                    plat.SetTextInputArea(x, y, w, h);
+                    if (x != imeArea[0] || y != imeArea[1] || w != imeArea[2] || h != imeArea[3]) {
+                        imeArea[0] = x; imeArea[1] = y; imeArea[2] = w; imeArea[3] = h;
+                        ImeLog("SetTextInputArea rect=(%d,%d,%d,%d) client=(%d,%d)", x, y, w, h, clientW, clientH);
+                    }
+                }
+            }
             {   // Options > "Keyboard setup": tell the world what to show, and do what the screen asked for
                 game::World::KeyboardSetupView view;
                 for (int p = 0; p < 2; ++p) {
@@ -1433,6 +1537,33 @@ int main(int argc, char** argv) {
                     volumes.display.fullscreen = !plat.IsFullscreen();
                     applyDisplay();
                     if (plat.IsFullscreen() != volumes.display.fullscreen) volumes.display.fullscreen = plat.IsFullscreen();
+                    continue;
+                }
+                if (ev.type == T::KeyDown && !ev.repeat && active && ev.scanCode == 65 &&  // F8 (SDL scancode)
+                    game::TypingLanguageImeCommit()) {  // cycle the per-character hit pace 50 -> 90 -> 140 -> 200 ms
+                    const int next = typingCommit.intervalMs() < 90 ? 90
+                                   : typingCommit.intervalMs() < 140 ? 140
+                                   : typingCommit.intervalMs() < 200 ? 200 : 50;
+                    typingCommit.setIntervalMs(next);
+                    ImeLog("pace interval -> %d ms (F8)", next);
+                    continue;
+                }
+                if (ev.type == T::KeyDown && !ev.repeat && active && ev.scanCode == 66) {  // F9 (SDL scancode)
+                    // Cycle the viewport aspect 16:9 -> 21:9 -> 32:9 -> 4:3. Handled before the composition
+                    // key block (like F8/F11), so it also works mid-composition; the per-frame display check
+                    // resizes the render target, and the choice persists in todi18n_settings.ini.
+                    const int next = volumes.display.viewport == 1 ? 2
+                                   : volumes.display.viewport == 2 ? 3
+                                   : volumes.display.viewport == 3 ? 0 : 1;
+                    volumes.display.viewport = next;
+                    static const char* kAspectNames[] = {"4:3", "16:9", "21:9", "32:9"};
+                    ImeLog("viewport -> %s (setting=%d, F9)", kAspectNames[next], next);
+                    if (!plat.IsFullscreen()) {  // keep the window shape matching the image
+                        const float aspect = play::DisplayViewportAspect(next, width, height);
+                        plat.SetWindowSize(width, int(std::lround(width / aspect)));
+                    }
+                    applyDisplay();
+                    volumes.Save(settingsPath);
                     continue;
                 }
                 if (world.KeyboardSetupWaiting() && (ev.type == T::KeyDown || ev.type == T::KeyUp)) {
@@ -1548,6 +1679,50 @@ int main(int argc, char** argv) {
                     if (ev.type == T::KeyDown) lastKeyPlayer = physicalTypingPlayer;
                     else if (ev.type == T::Text) physicalTypingPlayer = lastKeyPlayer;
                 }
+                if (ev.type == T::Editing) {
+                    // Composition is never judged; it marks "the IME owns the keyboard" until it empties, and
+                    // its duration is the RANK grade clock (first Editing with text -> commit). The string
+                    // itself is drawn by the game (the platform sets SDL_HINT_IME_IMPLEMENTED_UI=composition,
+                    // without which SDL sends no Editing events and the native UI draws it instead).
+                    imeCompositionText = ev.text;
+                    imeEditingSeen = true;
+                    if (game::TypingLanguageImeCommit()) {
+                        const long long nowMs = ImeNowMs();
+                        const bool gradeClock = (typingInput || drillInput) &&
+                            !world.PortTypingNameActive() && !world.PortConfigEditorActive();
+                        if (!ev.text.empty() && !imeComposing && gradeClock) {
+                            imeComposeStartMs = nowMs;  // a new composition segment begins
+                            imeComposeStashMs = -1;
+                        } else if (ev.text.empty() && imeComposing && imeComposeStartMs >= 0) {
+                            // Segment ended: a commit may follow immediately (stash its duration for the
+                            // Text event) or it was cancelled (the stash expires unused, not counted).
+                            imeComposeStashSeconds = double(nowMs - imeComposeStartMs) / 1000.0;
+                            imeComposeStashMs = nowMs;
+                            imeComposeStartMs = -1;
+                        }
+                        imeComposing = !ev.text.empty();
+                        ImeLog("Editing text=\"%s\" start=%d length=%d composing=%d",
+                               ev.text.c_str(), ev.editStart, ev.editLength, int(imeComposing));
+                    }
+                    continue;
+                }
+                if (imeComposing && game::TypingLanguageImeCommit() && (ev.type == T::KeyDown || ev.type == T::KeyUp)) {
+                    // While composing, every key belongs to the IME (Zhuyin symbols, digit candidate
+                    // choice, arrows, cancel): none may cancel the lock, use an item, confirm, move a
+                    // menu cursor, or be judged as a typed character. F8 (pace), F9 (viewport) and
+                    // F11/Alt+Enter (fullscreen) are handled above this block and still work.
+                    const bool blocked = true;
+                    if (blocked) {
+                        if (ev.type == T::KeyDown && !ev.repeat)
+                            ImeLog("KeyDown blocked while composing scan=%d key=%d", int(ev.scanCode), int(ev.key));
+                        if (ev.key == platform::Key::Escape) {  // cancelling the composition: its time never counts
+                            imeComposeStartMs = -1;
+                            imeComposeStashMs = -1;
+                        }
+                        g_keys &= ~KeyBit(ev.key);
+                        continue;
+                    }
+                }
                 if (static const bool kbdTrace = getenv("TOD_KBD_TRACE") != nullptr; kbdTrace && ev.type == T::KeyDown && !ev.repeat)
                     fprintf(stderr, "kbd: id %u '%s' scan %d -> player %d (saved %u / %u, names '%s' / '%s')\n", ev.keyboardId,
                             plat.KeyboardName(ev.keyboardId).c_str(), int(ev.scanCode), physicalTypingPlayer + 1, typingKeyboardIds[0],
@@ -1606,7 +1781,12 @@ int main(int argc, char** argv) {
                         }
                     } else if (play::TypingEscapeDropped(typingGameplay, world.PortTypingNameActive()) && ev.key == platform::Key::Escape) {
                         // not pause any more, but it still resets the word box: the control code 0x1B cancels the selection (as in the Drill)
-                        if (ev.type == T::KeyDown && !ev.repeat) typingKeys[physicalTypingPlayer] += '\x1b';
+                        if (ev.type == T::KeyDown && !ev.repeat) {
+                            if (game::TypingLanguageImeCommit() && physicalTypingPlayer == 0) {
+                                typingCommit.push(char32_t(0x1B));  // in commit order, after earlier commits
+                                ImeLog("Esc (not composing) -> commit queue cancel");
+                            } else typingKeys[physicalTypingPlayer] += '\x1b';
+                        }
                         continue;
                     }
                 }
@@ -1628,8 +1808,23 @@ int main(int argc, char** argv) {
                     const bool tutorialKeys = world.PortTutorialActive() && !world.PortTutorialFreeWords();
                     if (ev.type == T::KeyDown) g_textRepeat = ev.repeat || (ev.scanCode >= 84 && ev.scanCode <= 99);  // their text is not typed again
                     auto queueTyping = [&](const std::string& text, bool cancel=false) {
-                        if (cancel) { typingKeys[typingPlayer].clear(); typingCancel[typingPlayer] = true; }
-                        else typingKeys[typingPlayer] += text;
+                        if (cancel) {
+                            typingKeys[typingPlayer].clear();
+                            if (game::TypingLanguageImeCommit() && typingPlayer == 0 &&
+                                !world.PortConfigEditorActive() && !world.PortTypingNameActive()) {
+                                // Backspace cancel as a marker in commit order, so a commit right after it in
+                                // the same frame still judges (against a fresh lock), not dropped with the flag.
+                                typingCommit.push(char32_t(0x1B));
+                                ImeLog("Backspace (not composing) -> commit queue cancel");
+                            } else {
+                                typingCancel[typingPlayer] = true;
+                                if (typingPlayer == 0) typingCommit.clear();
+                            }
+                        } else if (game::TypingLanguageImeCommit() && typingPlayer == 0 && text == "\x1b" &&
+                                   !world.PortConfigEditorActive() && !world.PortTypingNameActive()) {
+                            typingCommit.push(char32_t(0x1B));  // Esc cancel, in commit order (the Drill's Esc)
+                            ImeLog("Esc (not composing) -> commit queue cancel");
+                        } else typingKeys[typingPlayer] += text;
                     };
                     // The layout of the keyboard of this player: the one chosen in Keyboard setup, else the detected one.
                     auto typingKeyLayout = [&](int player) -> int {
@@ -1660,7 +1855,7 @@ int main(int argc, char** argv) {
                         }
                         return typed;
                     };
-                    if (ev.type == T::KeyDown && KeyLayoutByLanguage() && game::TypingLanguageActive() && !world.PortTypingNameActive() && !tutorialKeys &&
+                    if (ev.type == T::KeyDown && KeyLayoutByLanguage() && game::TypingLanguageActive() && !game::TypingLanguageImeCommit() && !world.PortTypingNameActive() && !tutorialKeys &&
                         !(ev.scanCode >= 84 && ev.scanCode <= 99)) {
                         // The layout follows the language: the key is read by position and typed as that language's keyboard would
                         // (the OS layout, and the text events it produces, are ignored).
@@ -1683,7 +1878,7 @@ int main(int argc, char** argv) {
                             continue;
                         }
                     }
-                    if (ev.type == T::KeyDown && game::TypingLanguageActive() && !world.PortTypingNameActive() && !tutorialKeys) {
+                    if (ev.type == T::KeyDown && game::TypingLanguageActive() && !game::TypingLanguageImeCommit() && !world.PortTypingNameActive() && !tutorialKeys) {
                         // A key that types a letter outside ASCII is read here; the text event that follows it (an input
                         // method delivers one, plain X11 only for Latin-1) must not type it a second time.
                         g_suppressText = 0;
@@ -1788,6 +1983,53 @@ int main(int argc, char** argv) {
                         if (!typed.empty()) queueTyping(typed);
                         continue;
                     }
+                    if (ev.type == T::Text && game::TypingLanguageImeCommit() && !world.PortTypingNameActive() &&
+                        !world.PortConfigEditorActive() && !tutorialKeys) {
+                        // IME commit: every committed code point is judged, in order, for player 1 (one IME per
+                        // window; player 2 has none). ASCII commits are judged too: against a hanzi prompt they
+                        // miss, against an English fallback prompt they type it. Space / control commits are
+                        // dropped (Space chooses a candidate; it is not itself a candidate).
+                        std::u32string queued;
+                        for (size_t at = 0, n; at < ev.text.size(); at += n) {
+                            char32_t cp;
+                            n = game::NameDecode(ev.text, at, cp);
+                            if (!n) { n = 1; continue; }
+                            if (cp > 32 && cp != 127) queued += cp;
+                        }
+                        g_deadAccent = 0; g_suppressText = 0;
+                        // Composition duration for the grade clock: from the segment's first Editing,
+                        // whether the commit or the Editing-empty arrived first. No record -> 0 (fallback).
+                        const long long nowMs = ImeNowMs();
+                        double composeSeconds = 0.0;
+                        if (ev.composeSeconds > 0.0) {
+                            // Web bridge measured the segment from its first input activity
+                            // (Gboard composition events cannot be trusted for this); it
+                            // supersedes the Editing clock so the two never double-count.
+                            composeSeconds = ev.composeSeconds;
+                            imeComposeStartMs = -1;
+                            imeComposing = false;
+                        } else if (imeComposeStartMs >= 0) {
+                            composeSeconds = double(nowMs - imeComposeStartMs) / 1000.0;
+                            imeComposeStartMs = -1;
+                            imeComposing = false;  // a following Editing with text starts the next segment
+                        } else if (imeComposeStashMs >= 0 && nowMs - imeComposeStashMs <= 500) {
+                            composeSeconds = imeComposeStashSeconds;
+                        }
+                        imeComposeStashMs = -1;
+                        imeCompositionText.clear();  // the segment is committed; a following Editing redraws
+                        if (!imeEditingSeen && composeSeconds <= 0.0 && !imeNoEditingWarned) {
+                            // Insurance: commits with zero Editing events mean the platform is not
+                            // delivering composition (the RANK clock silently fell back last time).
+                            imeNoEditingWarned = true;
+                            ImeLog("WARNING: IME commit with no Editing events seen this session; "
+                                   "composition clock inactive, RANK uses post-lock fallback");
+                        }
+                        typingCommit.push(queued, composeSeconds);
+                        ImeLog("Text commit=\"%s\" -> P1 commit queue [%s] pace=%dms queued=%zu compose=%.3fs (physical player %d, composing %d)",
+                               ev.text.c_str(), ImeCodepoints(queued).c_str(), typingCommit.intervalMs(),
+                               typingCommit.size(), composeSeconds, physicalTypingPlayer + 1, int(imeComposing));
+                        continue;
+                    }
                     if (ev.type == T::Text) {
                         // The selected US/UK keyboard uses physical keys. SDL
                         // text commits would duplicate those keys and follow
@@ -1868,7 +2110,8 @@ int main(int argc, char** argv) {
                            world.Hud().paused ? "on" : "off");
                     fflush(stdout);
                     if (!active) {
-                        typingKeys[0].clear();
+                        typingKeys[0].clear(); typingCommit.clear(); imeComposing = false;
+                        imeComposeStartMs = -1; imeComposeStashMs = -1;
                         typingCancel[0] = true;
                         typingShift[0] = typingShift[1] = 0;
                         {
@@ -2092,18 +2335,34 @@ int main(int argc, char** argv) {
                 }
             }
             for (int p = 0; p < 2; ++p) {
-                in[p].typingText.clear(); in[p].typingCancel = false; in[p].typingItems = 0;
+                in[p].typingText.clear(); in[p].typingCommit.clear(); in[p].typingCancel = false; in[p].typingItems = 0;
                 if (!menuWasOpen &&
                     (world.PortTypingActive() || world.PortTypingReportActive() || world.PortTypingDrillActive() || world.PortTypingDrillPage() || world.PortTypingCoinPage())) {
-                    const size_t count = std::min<size_t>(32,typingKeys[p].size());
+                    size_t count = std::min<size_t>(32,typingKeys[p].size());
+                    // Never split a UTF-8 character at the 32-byte cap (name entry): the rest goes next frame.
+                    while (count > 0 && count < typingKeys[p].size() &&
+                           (static_cast<unsigned char>(typingKeys[p][count]) & 0xC0) == 0x80) --count;
                     in[p].typingText = typingKeys[p].substr(0,count);
                     typingKeys[p].erase(0,count);
+                    size_t commitCount = 0;
+                    if (p == 0) {  // IME commits, paced: first character now, then one per pace interval
+                        in[p].typingCommit = typingCommit.poll(ImeNowMs());
+                        commitCount = in[p].typingCommit.size();
+                        imeReleasedSegment = commitCount == 1 ? in[p].typingCommit[0].segment : 0;
+                        if (commitCount) {
+                            std::u32string released;
+                            for (const auto& item : in[p].typingCommit) released += item.codepoint;
+                            ImeLog("release [%s] pace=%dms queued=%zu",
+                                   ImeCodepoints(released).c_str(),
+                                   typingCommit.intervalMs(), typingCommit.size());
+                        }
+                    }
                     in[p].typingCancel = typingCancel[p]; in[p].typingItems = typingItems[p];
                     in[p].typingMods = shiftMods;
                     if (shiftMods != sentShiftMods) { netPresent[p] = true; sentShiftMods = shiftMods; }
                     in[p].pressed |= typingButtons[p];
-                    if (count || typingCancel[p] || typingItems[p] || typingButtons[p]) netPresent[p] = true;
-                } else typingKeys[p].clear();
+                    if (count || commitCount || typingCancel[p] || typingItems[p] || typingButtons[p]) netPresent[p] = true;
+                } else { typingKeys[p].clear(); if (p == 0) typingCommit.clear(); }
                 typingCancel[p] = false; typingItems[p] = 0; typingButtons[p] = 0;
             }
             for (int p = 0; p < 2; ++p)
@@ -2111,7 +2370,18 @@ int main(int argc, char** argv) {
             // --- one game frame ---
             // TOD_KEY_LAYOUT=language (development/tests): the tutorial keyboard follows the in-game language instead of the attached keyboard.
             world.SetKeyLayout(laptopLayout());
+            imeErrorsBeforeStep = world.PortTypingStats(0).errors;
             world.Step();
+            if (imeReleasedSegment != 0 && world.PortTypingStats(0).errors > imeErrorsBeforeStep) {
+                // The released character was wrong: the rest of its commit segment is void. Drop it from
+                // the pacer now so voided characters neither hit nor delay the next commit (the judge
+                // also voids by segment id, covering same-frame releases).
+                const std::u32string dropped = typingCommit.voidSegment(imeReleasedSegment);
+                if (!dropped.empty())
+                    ImeLog("void segment rest [%s] dropped after wrong character", ImeCodepoints(dropped).c_str());
+            }
+            imeReleasedSegment = 0;
+            for (const auto& line : world.DrainImeWordLog()) ImeLog("%s", line.c_str());
             if (trace) {
                 static int lastMode = -1, lastSub = -1;
                 const auto& h = world.Hud();
@@ -2269,6 +2539,8 @@ int main(int argc, char** argv) {
         }
         if (sndDriver)  // in order, each with the game mode / type it was issued in (BGM table), stops and commands too
             for (const auto& s : sounds) game::PlaySoundEvent(*sndDriver, sndTable, s);
+        if (sndDriver) sndDriver->RetryPending();  // web: BGM/voice whose file arrived after it was started
+        if (attractionDriver) attractionDriver->RetryPending();
         // Gate transitions even when a menu action skipped the simulation tick above.
         if (attractionDriver)
             attractionAudio.Update(*attractionDriver, sndTable, attract,
@@ -2401,7 +2673,8 @@ int main(int argc, char** argv) {
             const auto overlay = scene.MakeSpriteDraws(status, 0.0001f, nullptr);
             sprites.insert(sprites.end(), overlay.begin(), overlay.end());
         }
-        if (!noHud && (!world.Hud().glyphs.empty() || !world.Hud().rects.empty() || !world.Hud().icons.empty())) {
+        if (!noHud && (!world.Hud().glyphs.empty() || !world.Hud().rects.empty() || !world.Hud().icons.empty() ||
+                       !imeCompositionText.empty())) {
             // Language glyphs (Hindi ...): quads from the language's alpha atlas, over the poster frames; the glyphs of record
             // names (typing_names.h) come from the name atlas.
             // Split into bands of at most 2048 rows: the Pi's VC4 GPU cannot take a texture taller than 2048 (the name atlas is
@@ -2551,6 +2824,60 @@ int main(int argc, char** argv) {
                 sprite.v[0] = {x0, y0, 0, 1, g.color, 0, u0, v0}; sprite.v[1] = {x0, y1, 0, 1, g.color, 0, u0, v1};
                 sprite.v[2] = {x1, y0, 0, 1, g.color, 0, u1, v0}; sprite.v[3] = {x1, y1, 0, 1, g.color, 0, u1, v1};
                 sprites.push_back(sprite);
+            }
+            if (!imeCompositionText.empty()) {
+                // The IME composition string, drawn by the game (SDL hint composition; the candidate
+                // window stays native). Centred above the candidate-window anchor (0.78 of the client
+                // height, ~374 in 640x480 space), clear of the word posters. Glyphs come from the
+                // active language atlas (zh-TW carries bopomofo + tone marks); unknown characters
+                // draw as the fallback box when the atlas has one.
+                if (const game::TypingGlyphAtlas* atlas = game::TypingLanguageAtlas()) {
+                    std::vector<int> glyphs;
+                    for (size_t at = 0, n; at < imeCompositionText.size(); at += n) {
+                        char32_t cp;
+                        n = game::NameDecode(imeCompositionText, at, cp);
+                        if (!n) { n = 1; continue; }
+                        if (cp <= 32) continue;
+                        int glyph = game::TypingLanguageSymbolGlyph(cp);
+                        if (glyph < 0) glyph = game::TypingLanguageSymbolGlyph(0x25A1);  // □
+                        if (glyph >= 0) glyphs.push_back(glyph);
+                    }
+                    if (!glyphs.empty() && atlas->boxHeight > 0) {
+                        const float advance = 30.f, height = 34.f, top = 316.f;
+                        const float width = advance * float(glyphs.size());
+                        const float left = 320.f - width * .5f;
+                        port::ModelRenderer::SpriteDraw plate{};
+                        plate.depth = .000035f;
+                        plate.key = 0x8000000F; plate.isp = 0xE4000000; plate.tsp = 0x94918000;
+                        const float px0 = 320 + (left - 8 - 320) * hs, px1 = 320 + (left + width + 8 - 320) * hs;
+                        plate.v[0] = {px0, top - 4, 0, 1, 0xC0000000u, 0, 0, 0};
+                        plate.v[1] = {px0, top + height + 4, 0, 1, 0xC0000000u, 0, 0, 1};
+                        plate.v[2] = {px1, top - 4, 0, 1, 0xC0000000u, 0, 1, 0};
+                        plate.v[3] = {px1, top + height + 4, 0, 1, 0xC0000000u, 0, 1, 1};
+                        sprites.push_back(plate);
+                        const int level = game::GlyphMipLevel(float(atlas->boxHeight) / height);
+                        const GlyphLevel& packed = sheetLevel(languageSheet, *atlas, level);
+                        for (size_t i = 0; i < glyphs.size(); ++i) {
+                            const int glyph = glyphs[i];
+                            if (size_t(glyph) >= packed.packed.slots.size()) continue;
+                            const game::GlyphSlot& slot = packed.packed.slots[size_t(glyph)];
+                            if (slot.band < 0) continue;
+                            const auto& r = atlas->rects[size_t(glyph)];
+                            const float w = float(r.w) * height / float(atlas->boxHeight);
+                            const float cx = left + advance * (float(i) + .5f);
+                            port::ModelRenderer::SpriteDraw sprite{};
+                            sprite.texture = &packed.images[size_t(slot.band)]; sprite.linear = true;
+                            sprite.depth = .00003f - float(order++) * .00000001f;
+                            sprite.key = 0x8000000F; sprite.isp = 0xE4000000; sprite.tsp = 0x94918000;
+                            const float x0 = 320 + (cx - w * .5f - 320) * hs, x1 = 320 + (cx + w * .5f - 320) * hs;
+                            sprite.v[0] = {x0, top, 0, 1, 0xFFFFFFFFu, 0, slot.u0, slot.v0};
+                            sprite.v[1] = {x0, top + height, 0, 1, 0xFFFFFFFFu, 0, slot.u0, slot.v1};
+                            sprite.v[2] = {x1, top, 0, 1, 0xFFFFFFFFu, 0, slot.u1, slot.v0};
+                            sprite.v[3] = {x1, top + height, 0, 1, 0xFFFFFFFFu, 0, slot.u1, slot.v1};
+                            sprites.push_back(sprite);
+                        }
+                    }
+                }
             }
         }
         if (!headless) presentMapping();  // the window may have been resized / toggled; the settings may have changed

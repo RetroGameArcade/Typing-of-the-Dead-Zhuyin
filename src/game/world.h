@@ -299,6 +299,9 @@ struct WorldHud {
 struct WorldInput {
     uint32_t held = 0, pressed = 0;  // device buttons (2 reload, 4 trigger, 8 start): device record +8 / +0x10
     std::string typingText;   // Ordered physical-key characters, applied with this simulation frame.
+    std::vector<TypingImeCommitItem> typingCommit;  // IME-committed code points (ime_commit languages), in commit
+                                  // order with segment ids / composition times; U+001B cancels the selection.
+                                  // Player 1 only: a second IME is not supported.
     bool typingCancel = false;
     uint8_t typingItems = 0;  // F1..F4 edges.
     uint8_t typingMods = 0;   // physical Shift keys held: 0x02 left, 0x20 right (Todus 0x453EE0; the lesson's Shift pages tell the two apart)
@@ -528,6 +531,11 @@ public:
     void PasswordResetKey();   // F10 on the Password Entry screen: asks whether to reset all password unlocks
     bool PortTypingReportActive() const;
     void PortTypingInput(const std::string& text, bool cancel = false, int player = 0);
+    // IME commits for player 1 (see WorldInput::typingCommit); ignored for player 2 and outside ime_commit.
+    void PortTypingCommitInput(const std::vector<TypingImeCommitItem>& items, int player = 0);
+    // Per-word IME grade lines (word, characters, composition seconds, rank)
+    // for the host's calibration log; drains the queue.
+    std::vector<std::string> DrainImeWordLog();
     std::vector<PortTypingPrompt> PortTypingPrompts(int player = 0) const;
     TypingStats PortTypingStats(int player = 0) const;
     int VsCpuOutcome() const;  // VS CPU: 0 chapter running, 1 human won, 2 CPU won, 3 tie

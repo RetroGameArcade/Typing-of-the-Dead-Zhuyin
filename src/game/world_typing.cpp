@@ -20,6 +20,7 @@
 #include "game/typing_results.h"
 #include "game/sound_table.h"
 #include "game/world_typing_original.h"
+#include "game/typing_language.h"
 
 namespace game {
 
@@ -454,7 +455,7 @@ void World::Impl::ResetTyping() {
     typing2.reset();
     typing2.setOriginalMode(cfg.typingOriginal,OriginalInventory(),OriginalInventory()?int(typing.originalProgress().unlocks()):-1);
     typingItemKeys[0] = typingItemKeys[1] = 0;
-    typingCharacters2.clear(); typingCancel2 = typingWasReady2 = false;
+    typingCharacters2.clear(); typingCommit2.clear(); typingCancel2 = typingWasReady2 = false;
     vsCpu.reset();
     vsCpuBossBarFrame = -1;
     vsCpuScene = -1;
@@ -462,7 +463,7 @@ void World::Impl::ResetTyping() {
     vsCpuOutcome = 0;
     typingPositions2.clear(); typingCachedTargets2.clear(); typingPendingBoss2.clear();
     typingHud2 = {}; typingGradeProgress2 = 0; typingPlayer = 0; typingPlayed[0] = typingPlayed[1] = false;
-    typingCharacters.clear();
+    typingCharacters.clear(); typingCommit.clear();
     typingCancel = false;
     typingPositions.clear();
     typingCachedTargets.clear();
@@ -514,7 +515,7 @@ void World::Impl::TypingStep() {
 
 void World::Impl::SwapTypingPlayer() {
     using std::swap;
-    swap(typing, typing2); swap(typingCharacters, typingCharacters2);
+    swap(typing, typing2); swap(typingCharacters, typingCharacters2); swap(typingCommit, typingCommit2);
     swap(typingCancel, typingCancel2); swap(typingWasReady, typingWasReady2);
     swap(typingPositions, typingPositions2); swap(typingCachedTargets, typingCachedTargets2);
     swap(typingPendingBoss, typingPendingBoss2); swap(typingHud, typingHud2);
@@ -537,13 +538,14 @@ void World::Impl::TypingPlayerStep() {
     if (typingCancel || !ready || !typingWasReady) {
         if (typingCancel && ready) TypingWordCancelAudio(*this, typing.selectedSerial() != 0);
         typing.cancelSelection();
-        typingCharacters.clear();
+        typingCharacters.clear(); typingCommit.clear();
         typingCancel = false;
     }
     typingWasReady = ready;
     // 0x004376D0 caps the rank of chapters 1 and 2 only outside boss mode (game type 3)
     typing.setDynamicRank(std::min(rank, cfg.gameType == 3 ? 15 : cfg.eventMode == 0 ? 12 : cfg.eventMode == 1 ? 14 : 15));
     if (!ready) {
+        typingCommit.clear();
         typingItemKeys[typingPlayer] = 0;
         typingPositions.clear();
         return;
@@ -569,7 +571,7 @@ void World::Impl::TypingPlayerStep() {
         if (active != bySerial.end() && (active->second->typingFlags & 0x00408000u)) {
             TypingWordCancelAudio(*this, true);
             typing.cancelSelection();
-            typingCharacters.clear();
+            typingCharacters.clear(); typingCommit.clear();
         }
     }
     // Completed boss phrases wait across closed jaws, shields and movement.
@@ -658,7 +660,7 @@ void World::Impl::TypingPlayerStep() {
     // The actor tasks run after TaskHit and can end a selected damage phase
     // between display and the next input batch. Drop that stale batch instead
     // of charging errors against the newly assigned phase's phrase.
-    if (selected != 0 && typing.selectedSerial() != selected) typingCharacters.clear();
+    if (selected != 0 && typing.selectedSerial() != selected) { typingCharacters.clear(); typingCommit.clear(); }
     if (itemFlameFrames > 0) --itemFlameFrames;
     if (cfg.typingOriginal) {
         // 0x004ACDA0: some word-box task (table 0xA36A60, tag 0xDC) has a non-empty word (+0x98) - bosses and orbs count as well
@@ -669,7 +671,7 @@ void World::Impl::TypingPlayerStep() {
                 typingSavedRank = rank; typingRankClears += 2; rank = std::max(0,rank-6);
             } else if (item == TypingOriginalItem::MolotovCocktail || item == TypingOriginalItem::SulphuricAcid) {
                 if (item == TypingOriginalItem::MolotovCocktail) { molotovCount = 0; itemFlameFrames = 1; } else { acidPhase = 0; acidFrames = 0; }  // 0x004ACF30: A372B0 |= 0x800, A372B4 = -1, 0x004B1370; the boss reads the flag (0x00418D40)
-                typing.cancelSelection(); typingCharacters.clear();
+                typing.cancelSelection(); typingCharacters.clear(); typingCommit.clear();
             }
         }
     }
@@ -677,7 +679,7 @@ void World::Impl::TypingPlayerStep() {
     if (acidPhase >= 0 && cfg.typingOriginal) {
         // Sulphuric acid (task 0x004B1400, 0x004B13D0; state flag 0x20 locks the player's own typing): wait 6 frames, then
         // up to 6 frames selecting the next word (flag 4), then type and finish it (8 | 0x40), then 5 frames of rest.
-        typingCharacters.clear();
+        typingCharacters.clear(); typingCommit.clear();  // automatic typing replaces the player's, IME included
         const bool selected = typing.selectedSerial() != 0;
         switch (acidPhase) {
         case 0:
@@ -705,6 +707,7 @@ void World::Impl::TypingPlayerStep() {
         }
     }
     if (molotovCount >= 0 && cfg.typingOriginal) {
+        typingCommit.clear();  // automatic typing replaces the player's, IME included
         // Molotov (0x004ACDE0 -> 0x004B1370, every frame while flag 0x800 of 0xA372B0 is set): the player's state gets the
         // select (4), type (8) and finish (0x40) flags (0x004B12D0 / 0x004B12F0), so 0x004B1E60 types the next word's
         // characters (0x004B2CE0 mode 1 reads the expected one) and completes it, one word per frame. A frame without a
@@ -732,23 +735,24 @@ void World::Impl::TypingPlayerStep() {
         }
     }
 
-    if (!typingCharacters.empty()) typing.setKeyObserver([this](unsigned char expected, bool mistake) {
+    if (!typingCharacters.empty() || !typingCommit.empty()) typing.setKeyObserver([this](unsigned char expected, bool mistake) {
         TypingKeyAudio(*this, mistake);
         if (expected && TypingDrillGameActive(*this)) TypingDrillGameTypedKey(*this, expected, mistake);
         if (expected) DrillLetterHit(*this, mistake);
     });
-    auto deliverBatch = [&](std::string_view text) {
+    auto deliverBatch = [&](std::string_view text,
+                            const std::vector<TypingImeCommitItem>& commit = {}) {
         // Completion removes its prompt from the controller. Preserve the
         // authored word width for40A150's glass grid before accepting input.
         const auto priorPrompts=typingReferenceActive?typing.prompts():std::vector<TypingPrompt>{};
         typing.setForeignSelection(hasPartner && cfg.vsCpuOpponent < 0 ? typing2.selectedSerial() : 0);   // VS CPU: both slots may hold one word
-        const auto completed = typing.typeCharacters(text, true);
+        const auto completed = commit.empty() ? typing.typeCharacters(text, true) : typing.typeCodepoints(commit, true);
         if (typing.lastMistypeSerial()) {
             const auto target = typingCachedTargets.find(typing.lastMistypeSerial());
             if (hasPartner && target != typingCachedTargets.end() && (target->second.first.flags & 0x00200000u)) {
                 // Magician's accuracy penalty clears the shared posts for both typists.
                 typing2.discardActiveWords();
-                typingCharacters2.clear();
+                typingCharacters2.clear(); typingCommit2.clear();
             }
             TypingDrillGameMistype(*this,typing.lastMistypeSerial());
             TypingBoss5Mistype(*this, typing.lastMistypeSerial(), typingPlayer);
@@ -759,6 +763,23 @@ void World::Impl::TypingPlayerStep() {
             if (int(frame) - last >= 200) { last = int(frame); { static const bool both = std::getenv("TOD_ITEMTOUR")[0] == '2'; const int item = 1 + shown++ % 21; TypingOriginalPickup(*this, both ? item & 1 : typingPlayer, item); } }
         }
         for (const TypingCompletion& done : completed) {
+            if (done.imeCharacters > 0) {  // calibration log line for the host (DrainImeWordLog)
+                char line[512];
+                const unsigned grade = static_cast<unsigned>(done.visualRank);
+                if (done.imeSeconds > 0.0)
+                    std::snprintf(line, sizeof line,
+                                  "word rank word=\"%s\" chars=%zu compose=%.3fs misses=%u penalty=%.3fs perChar=%.3fs rank=%c",
+                                  done.imeWord.c_str(), done.imeCharacters, done.imeSeconds,
+                                  done.imeMisses, done.imeRankSeconds - done.imeSeconds,
+                                  done.imeRankSeconds / double(done.imeCharacters),
+                                  grade < 5 ? "ABCDE"[grade] : '-');
+                else
+                    std::snprintf(line, sizeof line,
+                                  "word rank word=\"%s\" chars=%zu compose=none rank=%c (post-lock fallback)",
+                                  done.imeWord.c_str(), done.imeCharacters,
+                                  grade < 5 ? "ABCDE"[grade] : '-');
+                imeWordLog.emplace_back(line);
+            }
             const auto found = bySerial.find(done.serial);
             if (found == bySerial.end()) continue;
             ActorTask& actor = *found->second;
@@ -766,7 +787,7 @@ void World::Impl::TypingPlayerStep() {
             if (!Describe(*this, actor, current, false) || Token(*this, actor, current) != done.token) continue;
             // A completed phrase is claimed even when a boss is still waiting to
             // expose its weak point. The partner keeps their keystroke statistics.
-            if (hasPartner && typing2.retireTarget(done.serial, done.token)) typingCharacters2.clear();
+            if (hasPartner && typing2.retireTarget(done.serial, done.token)) { typingCharacters2.clear(); typingCommit2.clear(); }
             TypingDrillGameWordComplete(*this,done);
             TypingAttackTimer(2);  // original completed-word paths 0x004B1E60
             if (current.retain && current.node < 0) {
@@ -812,6 +833,27 @@ void World::Impl::TypingPlayerStep() {
             if(typing.lastMistypeSerial())break;
         }
     };
+    auto deliverCommit=[&](const std::vector<TypingImeCommitItem>& commit) {
+        if(!TypingDrillGameActive(*this)){deliverBatch({},commit);return;}
+        for(size_t i=0;i<commit.size()&&TypingDrillGameRunning(*this);++i) {
+            deliverBatch({},{commit[i]});
+            if(typing.lastMistypeSerial())break;
+        }
+    };
+    // IME commits first (player 1 only; P2 has no IME and its queue stays empty), then the character queue
+    // (automatic typing and, outside ime_commit, the player's keys). U+001B / 0x1B cancel between segments.
+    if (typingPlayer == 0 && TypingLanguageImeCommit()) {
+        size_t first = 0;
+        for (size_t i = 0; i < typingCommit.size(); ++i) {
+            if (typingCommit[i].codepoint != 0x1B) continue;
+            deliverCommit({typingCommit.begin() + first, typingCommit.begin() + i});
+            TypingWordCancelAudio(*this, typing.selectedSerial() != 0);
+            typing.cancelSelection();
+            first = i + 1;
+        }
+        deliverCommit({typingCommit.begin() + first, typingCommit.end()});
+    }
+    typingCommit.clear();
     size_t first = 0;
     for (size_t i = 0; i < typingCharacters.size(); ++i) {
         if (typingCharacters[i] != '\x1b') continue;
@@ -981,12 +1023,12 @@ void World::PortTypingInput(const std::string& text, bool cancel, int player) {
     if (impl_->CanTypeCutsceneSkip()) return;
     if (PortTypingActive() && (cancel || !text.empty())) impl_->typingChallenge.keyActivity = true;
     if (cancel) {
-        impl_->typingCharacters.clear();
+        impl_->typingCharacters.clear(); impl_->typingCommit.clear();
         impl_->typingCancel = true;
         return;
     }
     if (!Ready(*impl_)) {
-        impl_->typingCharacters.clear();
+        impl_->typingCharacters.clear(); impl_->typingCommit.clear();
         return;
     }
     if (impl_->typing.selectedSerial() != 0 && text.find('\x1b') == std::string::npos) {
@@ -1005,6 +1047,32 @@ void World::PortTypingInput(const std::string& text, bool cancel, int player) {
     constexpr size_t kMaxQueued = 256;
     const size_t room = kMaxQueued - std::min(kMaxQueued, impl_->typingCharacters.size());
     impl_->typingCharacters.append(text, 0, std::min(room, text.size()));
+}
+
+void World::PortTypingCommitInput(const std::vector<TypingImeCommitItem>& items, int player) {
+    // One IME per window: player 2's commits are dropped (P2 keeps the character queue, which in an
+    // ime_commit language receives nothing from the keyboard, so P2 simply cannot type words).
+    if (player != 0 || items.empty() || !TypingLanguageImeCommit()) return;
+    if (impl_->CanTypeCutsceneSkip() || !Ready(*impl_)) { impl_->typingCommit.clear(); return; }
+    const bool hasCancel = std::any_of(items.begin(), items.end(),
+                                       [](const TypingImeCommitItem& item) { return item.codepoint == 0x1B; });
+    if (impl_->typing.selectedSerial() != 0 && !hasCancel) {
+        const auto shown = PortTypingPrompts(player);
+        const bool selectionShown = std::any_of(shown.begin(), shown.end(), [&](const auto& prompt) {
+            return prompt.serial == impl_->typing.selectedSerial() && prompt.selected && !prompt.waiting;
+        });
+        if (!selectionShown) { impl_->typingCommit.clear(); return; }  // as PortTypingInput: no mistake against a hidden word
+    }
+    constexpr size_t kMaxQueued = 256;
+    const size_t room = kMaxQueued - std::min(kMaxQueued, impl_->typingCommit.size());
+    const size_t take = std::min(room, items.size());
+    impl_->typingCommit.insert(impl_->typingCommit.end(), items.begin(), items.begin() + take);
+}
+
+std::vector<std::string> World::DrainImeWordLog() {
+    std::vector<std::string> out = std::move(impl_->imeWordLog);
+    impl_->imeWordLog.clear();
+    return out;
 }
 
 int World::VsCpuOutcome() const { return impl_->vsCpuOutcome; }

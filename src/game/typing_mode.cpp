@@ -14,6 +14,18 @@ bool SpelledWith(char cell, size_t step, char typed) {
     return step < spelling.size() && spelling[step] == typed;
 }
 bool Typable(unsigned char c) { return c >= 33 && c <= 126; }
+// Word identity for the same-chapter no-repeat rule: the committed hanzi
+// sequence (span glyph symbols) for ime_commit words, whose placeholder
+// cell text collides across different words; the cell text otherwise.
+std::string WordIdentity(std::string_view text, const char* source) {
+    std::string key;
+    for (const auto& span : TypingLanguageAksharas(text, source)) {
+        const char32_t cp = TypingLanguageGlyphSymbol(span.glyph);
+        if (!cp) return std::string(text);
+        key.append(reinterpret_cast<const char*>(&cp), sizeof cp);
+    }
+    return key.empty() ? std::string(text) : key;
+}
 
 // Test hook (tools/check_edited_arcade.py): TOD_WORDLOG=<file> appends one JSON line per assigned word with the bank the record lives
 // in ("" if none: a record outside every bank), found by the address of the record's text. Off (one getenv) in normal runs.
@@ -69,6 +81,11 @@ void TypingModeController::reset(uint32_t seed) {
     reactionArmed_ = frameMistake_ = false;
     selectedSerial_ = 0;
     lastMistypeSerial_ = 0;
+    imeVoidedSegment_ = 0;
+    imePendingSeconds_ = 0.0;
+    imePendingMisses_ = 0;
+    chapterUsedWords_.clear();
+    chapterUsedCounter_ = 0;
     random_ = seed;
     wordGroup_ = 0;
     wordSelector_ = 100;
@@ -397,6 +414,30 @@ const TypingWordRecord& TypingModeController::assignWord(const TypingTarget& tar
             if (index < alternatives.size() && available(alternatives[index])) return alternatives[index];
         }
     }
+    // Same-chapter no-repeat (ime_commit languages, Batch 2b): a word that
+    // already appeared this chapter is not drawn again, across banks and
+    // levels. Pick uniformly among the unused candidates in the authored
+    // range; when the range is exhausted, relax to the longest-unused word
+    // so assignment never stalls. Non-ime languages keep the original
+    // picker below untouched.
+    if (TypingLanguageImeCommit() && !drillSpecialKeyWeights_) {
+        std::vector<int> fresh;
+        int oldest = -1;
+        uint64_t oldestOrder = UINT64_MAX;
+        for (int index = first; index < end; ++index) {
+            if (!available(words[index])) continue;
+            const auto used = chapterUsedWords_.find(
+                WordIdentity(words[index].text, TypingRecordKey(words[index].text)));
+            if (used == chapterUsedWords_.end()) fresh.push_back(index);
+            else if (used->second < oldestOrder) { oldestOrder = used->second; oldest = index; }
+        }
+        if (!fresh.empty())
+            // randomWordIndex keeps the recent-16 avoidance on the pick.
+            return words[fresh[size_t(randomWordIndex(int(fresh.size())))]];
+        if (oldest >= 0) return words[oldest];
+        // Nothing available at all (every candidate conflicts with a live
+        // word): fall through to the original picker.
+    }
     // Source4B0DC5..E70: the supplementary weak-key list and Speed3's
     // punctuation list bias the ordinary bank picker. Each candidate still
     // uses the same sixteen-index history and first-letter conflict check.
@@ -466,6 +507,8 @@ size_t TypingModeController::syncTargets(const std::vector<TypingTarget>& target
         entry.measure = word.measure;
         entry.flags = word.flags;
         entry.source = word.text.data();
+        if (TypingLanguageImeCommit())
+            chapterUsedWords_[WordIdentity(word.text, TypingRecordKey(word.text))] = ++chapterUsedCounter_;
         LogAssignedWord(chapter_, frameCounter_, word, entry.target.forcedWord != nullptr);
         TypingDebugLog("WORD", word.text);
         ++assigned;
@@ -530,120 +573,250 @@ std::vector<TypingCompletion> TypingModeController::typeCharacters(std::string_v
     for (const unsigned char character : characters) {
         if (character == 27) { cancelSelection(); continue; }
         if (!Typable(character)) continue;
-        const char typed = Fold(char(character));
-        const bool hand=originalMode_ && original_.anyKeyCorrect();
-        // Source4B17EB leaves flag10000 words visible while their input window
-        // is closed. Neither a new selection nor an existing one consumes keys.
-        if (std::any_of(entries_.begin(), entries_.end(), [&](const Entry& entry) {
-            return entry.target.serial == selectedSerial_ && !entry.complete &&
-                   (!entry.target.enabled || (entry.target.flags & 0x10000u));
-        })) continue;
-        auto selected = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& e) {
-            return e.target.enabled && !(e.target.flags & 0x10000u) && e.target.serial == selectedSerial_ && !e.complete;
-        });
-        if (selected == entries_.end()) {
-            const auto available = [this](const Entry& e) {
-                return e.target.enabled && !(e.target.flags & 0x10000u) && !e.complete && !e.text.empty() &&
-                       (foreignSelectedSerial_ == 0 || e.target.serial != foreignSelectedSerial_);
-            };
-            selected = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& e) {
-                return available(e) && (hand || Fold(e.text.front()) == typed || SpelledWith(e.text.front(), 0, typed));
-            });
-            if (selected == entries_.end()) {
-                if (keyObserver_ && std::any_of(entries_.begin(), entries_.end(), available)) keyObserver_(0, true);
-                continue;
-            }
-            selectedSerial_ = selected->target.serial;
-            // Source4B1CFA clears this attempt's mistake bits, then4B1EAD
-            // counts the initial selection frame before evaluating its key.
-            selected->hadMistake = false;
-            selected->selectedFrames = 1;
-            selected->frameRemainder = 0;
-            if (reactionArmed_) {
-                metrics_.reactionFrames += frameCounter_ >= reactionStart_ ? frameCounter_-reactionStart_ : 0;
-                ++metrics_.reactions;
-                reactionArmed_ = false;
-            }
-        }
-        bool mistake=!hand&&Fold(selected->text[selected->progress])!=typed;
-        if (mistake && SpelledWith(selected->text[selected->progress], selected->asciiStep, typed)) {
-            // ASCII spelling of a language letter: the last key completes the letter, the earlier ones are only noted.
-            if (++selected->asciiStep < TypingLanguageAscii(selected->text[selected->progress]).size()) {
-                if (keyObserver_) keyObserver_(static_cast<unsigned char>(selected->text[selected->progress]), false);
-                continue;
-            }
-            mistake = false;
-        }
-        selected->asciiStep = 0;
-        if (keyObserver_) keyObserver_(static_cast<unsigned char>(selected->text[selected->progress]), mistake);
-        if (mistake) {
-            lastMistypeSerial_ = selected->target.serial;
-            ++stats_.errors;
-            ++chapterStats_.errors;
-            selected->hadMistake = true;
-            frameMistake_ = true;
-            perfect_.mistype();
-            stats_.perfectStreak = perfect_.perfectStreak;
-            if (selected->target.flags & 0x00200000u) {
-                // Magician's accuracy challenge discards every active word and
-                // selection. The next target snapshot assigns fresh words.
-                discardActiveWords();
-            }
-            continue;
-        }
-        ++stats_.correctCharacters;
-        ++chapterStats_.correctCharacters;
-        ++selected->progress;
-        while (selected->progress < selected->text.size() && selected->text[selected->progress] == ' ')
-            ++selected->progress;
-        if (selected->progress == selected->text.size()) {
-            selected->complete = true;
-            selectedSerial_ = 0;
-            auto measuredAward = TypingWordPoints(selected->measure, selected->selectedFrames, selected->target.projectile);
-            if (selected->text.size() < 2) {
-                // Source40A9A2: a single-character dictionary entry has no
-                // speed grade, even when it lacks the one-key actor flag.
-                measuredAward.rank = TypingRank::Unranked;
-                measuredAward.rankBonus = 0;
-            }
-            if (measuredAward.rank != TypingRank::Unranked) {
-                metrics_.speedFrames += selected->selectedFrames;
-                metrics_.speedCharacters += selected->text.size()-1;
-            }
-            const auto award = selected->target.flags & 0x08000000u
-                ? TypingWordAward{TypingRank::Unranked, 0, 0}
-                : measuredAward;
-            score_.addWord(award);
-            if (!(selected->target.flags & 0x08000000u)) {
-                ++metrics_.words;
-                const auto grade = static_cast<unsigned>(measuredAward.rank);
-                if (grade < 5) {
-                    constexpr unsigned rankWeights[] = {4,3,2,1,1};
-                    const unsigned weight=TypingConcentrationWeight(selected->text);
-                    metrics_.concentrationBase += weight*5;
-                    metrics_.concentrationPoints += weight*(rankWeights[grade]+!frameMistake_);
-                }
-            }
-            if (selected->target.flags & 0x00400000u) ++metrics_.completedProps;
-            const auto points = award.basePoints + award.rankBonus;
-            stats_.points += points;
-            chapterStats_.points += points;
-            ++stats_.completedWords;
-            ++chapterStats_.completedWords;
-            bool lifeReward = false;
-            if (perfectLifeGaugeEnabled_) lifeReward = perfect_.completeWord(selected->hadMistake);
-            else {
-                // PC4B25F0 tracks PERFECT words in every course, while the
-                // separately called4AC720 owns gauge accumulation and lives.
-                perfect_.perfectStreak = selected->hadMistake ? 0 : std::min(perfect_.perfectStreak + 1, 999u);
-            }
-            stats_.perfectStreak = perfect_.perfectStreak;
-            stats_.lifeGauge = perfect_.gauge;
-            stats_.lifeThreshold = perfect_.threshold;
-            completed.push_back({selected->target.serial, selected->target.token, points, award.rank, lifeReward, measuredAward.rank});
-        }
+        typeStep(false, Fold(char(character)), 0, completed);
     }
     return completed;
+}
+
+std::vector<TypingCompletion> TypingModeController::typeCodepoints(std::u32string_view codepoints, bool ready) {
+    // One call is one commit segment (no composition record): a wrong
+    // character voids the rest of this call, the next call judges afresh.
+    std::vector<TypingImeCommitItem> items;
+    items.reserve(codepoints.size());
+    const uint64_t segment = ++imeSegmentCounter_;
+    bool first = true;
+    for (const char32_t codepoint : codepoints) {
+        items.push_back({codepoint, segment, 0.0, first});
+        first = false;
+    }
+    return typeCodepoints(items, ready);
+}
+
+std::vector<TypingCompletion> TypingModeController::typeCodepoints(
+        const std::vector<TypingImeCommitItem>& items, bool ready) {
+    std::vector<TypingCompletion> completed;
+    lastMistypeSerial_ = 0;
+    if (!ready) return completed;
+    for (const auto& item : items) {
+        if (item.codepoint == 27) {  // Esc outside composition cancels, as 0x1B above; also ends any void
+            cancelSelection();
+            imeVoidedSegment_ = 0;
+            continue;
+        }
+        if (item.segment != 0 && item.segment == imeVoidedSegment_) continue;  // void rest of the segment
+        if (item.segmentStart && std::isfinite(item.compositionSeconds) && item.compositionSeconds > 0.0)
+            imePendingSeconds_ += item.compositionSeconds;  // attributed to the locked word in typeStep
+        if (item.codepoint <= 32 || item.codepoint == 127) continue;  // space / control commits are not candidates
+        if (typeStep(true, 0, item.codepoint, completed) && item.segment != 0)
+            imeVoidedSegment_ = item.segment;  // first wrong character voids the rest of its segment
+    }
+    return completed;
+}
+
+bool TypingModeController::typeStep(bool ime, char typed, char32_t codepoint,
+                                    std::vector<TypingCompletion>& completed) {
+    // The character a cell expects under IME commit: its span glyph's code point. A word without spans (an
+    // English fallback bank) expects its own cell character, so ASCII commits still type it.
+    const auto expectedAt = [](const Entry& e, size_t at) -> char32_t {
+        for (const auto& span : TypingLanguageAksharas(e.text, e.source)) {
+            const size_t from = size_t(std::max(0, span.start));
+            const size_t to = span.end >= 0 ? size_t(span.end) : from + 1;
+            if (at >= from && at < to) {
+                if (const char32_t cp = TypingLanguageGlyphSymbol(span.glyph)) return cp;
+                break;
+            }
+        }
+        return static_cast<unsigned char>(Fold(e.text[at]));
+    };
+    const auto foldCp = [](char32_t cp) { return cp >= 'A' && cp <= 'Z' ? cp + ('a' - 'A') : cp; };
+    const bool hand=originalMode_ && original_.anyKeyCorrect();
+    // Source4B17EB leaves flag10000 words visible while their input window
+    // is closed. Neither a new selection nor an existing one consumes keys.
+    if (std::any_of(entries_.begin(), entries_.end(), [&](const Entry& entry) {
+        return entry.target.serial == selectedSerial_ && !entry.complete &&
+               (!entry.target.enabled || (entry.target.flags & 0x10000u));
+    })) return false;
+    auto selected = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& e) {
+        return e.target.enabled && !(e.target.flags & 0x10000u) && e.target.serial == selectedSerial_ && !e.complete;
+    });
+    if (selected == entries_.end()) {
+        const auto available = [this](const Entry& e) {
+            return e.target.enabled && !(e.target.flags & 0x10000u) && !e.complete && !e.text.empty() &&
+                   (foreignSelectedSerial_ == 0 || e.target.serial != foreignSelectedSerial_);
+        };
+        selected = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& e) {
+            if (!available(e)) return false;
+            if (hand) return true;
+            if (ime) {  // first hanzi (or the one at the current progress) must be the committed character
+                size_t at = e.progress;
+                while (at < e.text.size() && e.text[at] == ' ') ++at;
+                return at < e.text.size() && expectedAt(e, at) == foldCp(codepoint);
+            }
+            return Fold(e.text.front()) == typed || SpelledWith(e.text.front(), 0, typed);
+        });
+        if (selected == entries_.end()) {
+            bool mistake = false;
+            if (std::any_of(entries_.begin(), entries_.end(), available)) {
+                if (keyObserver_) keyObserver_(0, true);
+                if (ime) {  // a wrong candidate is a miss even with nothing locked (unlike a stray first key)
+                    ++stats_.errors;
+                    ++chapterStats_.errors;
+                    frameMistake_ = true;
+                    perfect_.mistype();
+                    stats_.perfectStreak = perfect_.perfectStreak;
+                    ++imePendingMisses_;  // attributed to the word eventually locked
+                    mistake = true;  // pending composition seconds stay: the retype counts toward the word
+                }
+            }
+            return mistake;
+        }
+        selectedSerial_ = selected->target.serial;
+        // Source4B1CFA clears this attempt's mistake bits, then4B1EAD
+        // counts the initial selection frame before evaluating its key.
+        selected->hadMistake = false;
+        selected->selectedFrames = 1;
+        selected->frameRemainder = 0;
+        if (reactionArmed_) {
+            metrics_.reactionFrames += frameCounter_ >= reactionStart_ ? frameCounter_-reactionStart_ : 0;
+            ++metrics_.reactions;
+            reactionArmed_ = false;
+        }
+    }
+    if (ime && imePendingSeconds_ > 0.0) {
+        // Composition seconds belong to the word they are judged against:
+        // segmented commits accumulate here, wrong-then-retype time included.
+        selected->imeSeconds += imePendingSeconds_;
+        imePendingSeconds_ = 0.0;
+    }
+    if (ime && imePendingMisses_ > 0) {
+        selected->imeMisses += imePendingMisses_;
+        imePendingMisses_ = 0;
+    }
+    if (ime) while (selected->progress < selected->text.size() && selected->text[selected->progress] == ' ')
+        ++selected->progress;  // blank cells are skipped, never committed
+    if (selected->progress >= selected->text.size()) return false;
+    bool mistake = !hand && (ime ? expectedAt(*selected, selected->progress) != foldCp(codepoint)
+                                 : Fold(selected->text[selected->progress]) != typed);
+    if (!ime && mistake && SpelledWith(selected->text[selected->progress], selected->asciiStep, typed)) {
+        // ASCII spelling of a language letter: the last key completes the letter, the earlier ones are only noted.
+        if (++selected->asciiStep < TypingLanguageAscii(selected->text[selected->progress]).size()) {
+            if (keyObserver_) keyObserver_(static_cast<unsigned char>(selected->text[selected->progress]), false);
+            return false;
+        }
+        mistake = false;
+    }
+    selected->asciiStep = 0;
+    if (keyObserver_) keyObserver_(static_cast<unsigned char>(selected->text[selected->progress]), mistake);
+    if (mistake) {
+        lastMistypeSerial_ = selected->target.serial;
+        ++stats_.errors;
+        ++chapterStats_.errors;
+        if (ime) ++selected->imeMisses;
+        selected->hadMistake = true;
+        frameMistake_ = true;
+        perfect_.mistype();
+        stats_.perfectStreak = perfect_.perfectStreak;
+        if (selected->target.flags & 0x00200000u) {
+            // Magician's accuracy challenge discards every active word and
+            // selection. The next target snapshot assigns fresh words.
+            discardActiveWords();
+        }
+        return true;
+    }
+    ++stats_.correctCharacters;
+    ++chapterStats_.correctCharacters;
+    ++selected->progress;
+    while (selected->progress < selected->text.size() && selected->text[selected->progress] == ' ')
+        ++selected->progress;
+    if (selected->progress == selected->text.size()) {
+        selected->complete = true;
+        selectedSerial_ = 0;
+        auto measuredAward = TypingWordPoints(selected->measure, selected->selectedFrames, selected->target.projectile);
+        size_t imeCharacters = 0;
+        std::string imeWord;
+        if (ime) {
+            // Grade by composition time per hanzi when recorded; with no
+            // record (commit arrived without Editing events) the original
+            // post-lock grade above stands. Base points stay measure-based.
+            for (size_t at = 0; at < selected->text.size(); ++at) {
+                if (selected->text[at] == ' ') continue;
+                ++imeCharacters;
+                const char32_t cp = expectedAt(*selected, at);
+                if (cp < 0x80) imeWord += char(cp);
+                else if (cp < 0x800) {
+                    imeWord += char(0xC0 | (cp >> 6));
+                    imeWord += char(0x80 | (cp & 0x3F));
+                } else if (cp < 0x10000) {
+                    imeWord += char(0xE0 | (cp >> 12));
+                    imeWord += char(0x80 | ((cp >> 6) & 0x3F));
+                    imeWord += char(0x80 | (cp & 0x3F));
+                } else {
+                    imeWord += char(0xF0 | (cp >> 18));
+                    imeWord += char(0x80 | ((cp >> 12) & 0x3F));
+                    imeWord += char(0x80 | ((cp >> 6) & 0x3F));
+                    imeWord += char(0x80 | (cp & 0x3F));
+                }
+            }
+            if (selected->imeSeconds > 0.0 && !selected->target.projectile && imeCharacters >= 2) {
+                const double rankSeconds = selected->imeSeconds +
+                    kTypingImeMissPenaltySeconds * double(selected->imeMisses);
+                measuredAward.rank = TypingRankForImeComposition(rankSeconds, imeCharacters);
+                measuredAward.rankBonus = TypingRankBonus(measuredAward.rank);
+            }
+        }
+        if (selected->text.size() < 2) {
+            // Source40A9A2: a single-character dictionary entry has no
+            // speed grade, even when it lacks the one-key actor flag.
+            measuredAward.rank = TypingRank::Unranked;
+            measuredAward.rankBonus = 0;
+        }
+        if (measuredAward.rank != TypingRank::Unranked) {
+            metrics_.speedFrames += selected->selectedFrames;
+            metrics_.speedCharacters += selected->text.size()-1;
+        }
+        const auto award = selected->target.flags & 0x08000000u
+            ? TypingWordAward{TypingRank::Unranked, 0, 0}
+            : measuredAward;
+        score_.addWord(award);
+        if (!(selected->target.flags & 0x08000000u)) {
+            ++metrics_.words;
+            const auto grade = static_cast<unsigned>(measuredAward.rank);
+            if (grade < 5) {
+                constexpr unsigned rankWeights[] = {4,3,2,1,1};
+                const unsigned weight=TypingConcentrationWeight(selected->text);
+                metrics_.concentrationBase += weight*5;
+                metrics_.concentrationPoints += weight*(rankWeights[grade]+!frameMistake_);
+            }
+        }
+        if (selected->target.flags & 0x00400000u) ++metrics_.completedProps;
+        const auto points = award.basePoints + award.rankBonus;
+        stats_.points += points;
+        chapterStats_.points += points;
+        ++stats_.completedWords;
+        ++chapterStats_.completedWords;
+        bool lifeReward = false;
+        if (perfectLifeGaugeEnabled_) lifeReward = perfect_.completeWord(selected->hadMistake);
+        else {
+            // PC4B25F0 tracks PERFECT words in every course, while the
+            // separately called4AC720 owns gauge accumulation and lives.
+            perfect_.perfectStreak = selected->hadMistake ? 0 : std::min(perfect_.perfectStreak + 1, 999u);
+        }
+        stats_.perfectStreak = perfect_.perfectStreak;
+        stats_.lifeGauge = perfect_.gauge;
+        stats_.lifeThreshold = perfect_.threshold;
+        TypingCompletion done{selected->target.serial, selected->target.token, points,
+                              award.rank, lifeReward, measuredAward.rank};
+        if (ime) {
+            done.imeWord = std::move(imeWord);
+            done.imeSeconds = selected->imeSeconds;
+            done.imeCharacters = imeCharacters;
+            done.imeMisses = selected->imeMisses;
+            done.imeRankSeconds = selected->imeSeconds +
+                kTypingImeMissPenaltySeconds * double(selected->imeMisses);
+        }
+        completed.push_back(std::move(done));
+    }
+    return false;
 }
 
 void TypingModeController::cancelSelection() {
@@ -651,7 +824,11 @@ void TypingModeController::cancelSelection() {
         e.progress = 0;
         e.selectedFrames = 0;
         e.frameRemainder = 0;
+        e.imeSeconds = 0.0;  // the retyped attempt starts its grade clock afresh
+        e.imeMisses = 0;
     }
+    imePendingSeconds_ = 0.0;
+    imePendingMisses_ = 0;
     selectedSerial_ = 0;
     pinnedSerial_ = 0;
 }
