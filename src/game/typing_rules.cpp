@@ -66,6 +66,15 @@ TypingRank TypingRankForWord(uint16_t measure, uint32_t selectedFrames) {
     return TypingRank::E;
 }
 
+TypingRank TypingRankForImeComposition(double compositionSeconds, size_t characters) {
+    if (characters == 0 || !(compositionSeconds > 0.0)) return TypingRank::E;
+    const double perCharacter = compositionSeconds / double(characters);
+    constexpr double limits[] = {0.8, 1.05, 1.3, 1.6};
+    for (unsigned index = 0; index < 4; ++index)
+        if (perCharacter <= limits[index]) return static_cast<TypingRank>(index);
+    return TypingRank::E;
+}
+
 unsigned TypingBasePoints(uint16_t measure) {
     constexpr unsigned limits[] = {20, 30, 50, 70, 100, 120, 150};
     constexpr unsigned points[] = {10, 12, 15, 17, 20, 25, 30, 35};

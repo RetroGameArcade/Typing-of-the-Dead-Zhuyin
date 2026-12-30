@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -33,6 +34,27 @@ constexpr unsigned kTypingMaximumSelectedFrames = 1800;
 constexpr int kTypingMaximumLives = 5;
 
 TypingRank TypingRankForWord(uint16_t measure, uint32_t selectedFrames);
+// IME-commit grade (ime_commit languages): the clock is composition time, not
+// post-lock time -- composing/selecting is where the input speed lives, and a
+// whole-word commit would otherwise always grade A. Thresholds are seconds
+// per hanzi (provisional, to calibrate from play logs): A<=0.8 B<=1.05
+// C<=1.3 D<=1.6, else E. characters==0 or seconds<=0 grades E here; callers
+// with no composition record fall back to TypingRankForWord instead.
+TypingRank TypingRankForImeComposition(double compositionSeconds, size_t characters);
+// IME-commit grade penalty: each MISS against a word adds this many seconds
+// to its composition clock before the per-character grade is computed.
+constexpr double kTypingImeMissPenaltySeconds = 0.5;
+// One committed code point travelling from the IME to the judge. Items of one
+// commit share a segment id (nonzero; 0 = unsegmented legacy input, judged as
+// its own segment per call): after the first wrong character of a segment the
+// rest of that segment is void. The segment's first item carries how long the
+// player spent composing it (first Editing event to commit; 0 = no record).
+struct TypingImeCommitItem {
+    char32_t codepoint = 0;
+    uint64_t segment = 0;
+    double compositionSeconds = 0.0;  // segmentStart items only
+    bool segmentStart = false;
+};
 unsigned TypingBasePoints(uint16_t measure);
 unsigned TypingRankBonus(TypingRank rank);
 unsigned TypingAccuracyPercent(uint64_t correctKeys, uint64_t attemptedKeys);
